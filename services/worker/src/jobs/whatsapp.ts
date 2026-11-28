@@ -6,7 +6,7 @@ import {whatsappIdentityInstructions} from './whatsapp_identity.js';
 import {encryptLinkedSecret} from './whatsapp_linked.js';
 import {formatWhatsAppTranscript,generateLiveReply,LiveProviderError,withGeminiKeyPool} from './whatsapp_live.js';
 import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
-import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
+import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
 
 type Row = {
   job_id:string;kind:'reply'|'send';message_id:string;tenant_id:string;channel_id:string;
@@ -121,11 +121,11 @@ export function createWhatsAppWorker(input:Input){
         CASE WHEN $2='live_quota' THEN 300 ELSE 35 END)*LEAST(attempts,12)*interval '1 second'
       WHERE job_id=$1 AND state='claimed'`,[source.job_id,code]);
   }
-  async function enqueueReply(source:Row,text:string,mode:'scripted'|'assistant'='scripted'){
+  async function enqueueReply(source:Row,text:string,mode:'scripted'|'assistant'|'authoritative_text'='scripted'){
     // The model composes one coherent response. Never prepend a second greeting,
     // a fixed absence announcement or unsolicited business registration link.
     let actual=text.trim().slice(0,4000),audio:Buffer|null=null;
-    if(source.voice_replies&&input.sendVoice){
+    if(mode!=='authoritative_text'&&source.voice_replies&&input.sendVoice){
       const identity=whatsappIdentityInstructions({numberPurpose:source.number_purpose??'service',
         ownerName:source.owner_name??'',ownerTitle:source.owner_title??'',assistantName:source.assistant_name,
         greeting:source.greeting,verifiedContactName:source.verified_contact_name??'',firstContact:source.first_contact??false,
@@ -175,7 +175,7 @@ export function createWhatsAppWorker(input:Input){
       SELECT $1,$3,message_id,'send' FROM outbound ON CONFLICT DO NOTHING RETURNING job_id
     ) UPDATE security.whatsapp_jobs SET state='completed',claimed_at=NULL WHERE job_id=$6 AND state='claimed'`,[
       source.tenant_id,source.thread_id,source.channel_id,actual,source.message_id,source.job_id,
-      [...(source.voice_replies&&input.sendVoice?['text','audio']:(source.text_replies?['text']:[]))],audio,
+      [...(mode==='authoritative_text'?['text']:source.voice_replies&&input.sendVoice?['text','audio']:(source.text_replies?['text']:[]))],audio,
     ]);
     if(source.reply_mode==='away'&&(!source.last_away_notice_at||
       Date.now()-new Date(source.last_away_notice_at).getTime()>6*3600*1000))await input.pool.query(`UPDATE security.whatsapp_threads
@@ -274,13 +274,40 @@ export function createWhatsAppWorker(input:Input){
           WHERE tenant_id=$1 AND thread_id=$2`,[row.tenant_id,row.thread_id]);
       return;
     }
+    const handoff=row.escalation_keywords.some(word=>word&&body.toLowerCase().includes(word.toLowerCase()));
+    if(handoff){
+      await input.pool.query(`UPDATE security.whatsapp_threads SET mode='human'
+        WHERE tenant_id=$1 AND thread_id=$2 AND mode='ai'`,[row.tenant_id,row.thread_id]);
+      await enqueueHandoff(row,row.language==='ha'?'Za mu haɗa ku da wakilinmu.':'A team member will assist you.');return;
+    }
     const serviceContext={channelId:row.channel_id,numberPurpose:row.number_purpose,roleLevel:row.role_level,permissions:row.permissions};
     const pilot=isCitizenvoicePilot(serviceContext,input.env);
     if(pilot){
-      const intent=citizenvoiceIntent(body),skills=availableCitizenvoiceSkills(serviceContext,input.env);
-      if(intent==='menu'&&skills.some(s=>s.id==='help')){await enqueueReply(row,'Citizenvoice services available on this number:\n'+skills.map(s=>'• '+s.label+(s.mode==='authenticated_web'?' (secure sign-in)':'')).join('\n')+'\n\nTell me what you need in your own words.');return;}
-      if(intent==='news'&&skills.some(s=>s.id==='news')){await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),requestedNewsState(body),call));return;}
-      if(intent==='unsupported'){await enqueueReply(row,'That service is not enabled on this WhatsApp number. I cannot carry out that action here.');return;}
+      let intent=citizenvoiceIntent(body);
+      const skills=availableCitizenvoiceSkills(serviceContext,input.env);
+      const ha=citizenvoiceReplyLanguage(row.language,body)==='ha';
+      const canReadNews=skills.some(s=>s.id==='news');
+      if(intent==='none'&&canReadNews&&row.remember_context&&isNewsStateFollowup(body)){
+        const previous=await input.pool.query(`SELECT body FROM security.whatsapp_messages
+          WHERE tenant_id=$1 AND thread_id=$2 AND channel_id=$3 AND direction='outbound' AND kind='text'
+            AND delivery_state IN ('sent','delivered','read') AND created_at<$4
+            AND created_at>=$4::timestamptz-interval '15 minutes'
+          ORDER BY created_at DESC,message_id DESC LIMIT 1`,[row.tenant_id,row.thread_id,row.channel_id,row.inbound_created_at]);
+        if(hasDeliveredNewsContext(previous.rows[0]?.body))intent='news';
+      }
+      if(intent==='menu'&&skills.some(s=>s.id==='help')){
+        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai'};
+        const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
+          skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
+          (ha?'\n\nFaɗa min abin da kake buƙata.':'\n\nTell me what you need in your own words.');
+        await enqueueReply(row,menu,'authoritative_text');return;
+      }
+      if(intent==='news'&&canReadNews){
+        await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),requestedNewsState(body),call),'authoritative_text');return;
+      }
+      if(intent==='unsupported'){
+        await enqueueReply(row,ha?'Ba a kunna wannan aikin a wannan lambar WhatsApp ba. Ba zan iya gudanar da shi a nan ba.':'That service is not enabled on this WhatsApp number. I cannot carry out that action here.','authoritative_text');return;
+      }
     }
     if(wantsAccountLink(body)){
       if(!allowed(row,'account_link')){
@@ -317,12 +344,6 @@ export function createWhatsAppWorker(input:Input){
         await enqueueReply(row,`Your verified NGN wallet balance is ${money(balanceKobo)}. Reserved: ${money(heldKobo)}. This read authorization expires after 10 minutes.`);return;
       }
       await enqueueReply(row,`For your security, full funding account details are only available in your signed-in Citizenvoice wallet at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}. Never send account credentials or one-time codes in WhatsApp.`);return;
-    }
-    const handoff=row.escalation_keywords.some(word=>word&&body.toLowerCase().includes(word.toLowerCase()));
-    if(handoff){
-      await input.pool.query(`UPDATE security.whatsapp_threads SET mode='human'
-        WHERE tenant_id=$1 AND thread_id=$2 AND mode='ai'`,[row.tenant_id,row.thread_id]);
-      await enqueueHandoff(row,row.language==='ha'?'Za mu haɗa ku da wakilinmu.':'A team member will assist you.');return;
     }
     if(/^\/[a-z][a-z0-9_-]{0,90}$/i.test(body)){
       const saved=await input.pool.query(`SELECT body FROM security.whatsapp_templates
