@@ -20,19 +20,22 @@ export function serviceTaskCommand(text:string):TaskCommand|null{
 const object=(x:unknown):Record<string,unknown>=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:{};
 export function checkedServiceTask(value:unknown):ServiceTask|null{
  const v=object(value);
- if(v.kind==='wallet'&&['send','request','activity','airtime','utility'].includes(String(v.action))&&Object.keys(v).length===2)return {kind:'wallet',action:v.action as WalletAction};
+ if(v.kind==='wallet'&&typeof v.action==='string'&&['send','request','activity','airtime','utility'].includes(v.action)&&Object.keys(v).length===2)return {kind:'wallet',action:v.action as WalletAction};
  if(v.kind==='data'&&Object.keys(v).length===1)return {kind:'data'};
  if(v.kind==='news'&&Object.keys(v).every(k=>k==='kind'||k==='state')){
   if(v.state===undefined)return {kind:'news'};
   if(typeof v.state==='string'&&requestedNewsState(v.state)===v.state)return {kind:'news',state:v.state};
  }
- if(v.kind==='forum'){
+ if(v.kind==='forum'&&Object.keys(v).length===2){
   const z=object(v.selector);
+  if(z.kind==='rooms'&&Object.keys(z).length!==1||z.kind==='topics'&&Object.keys(z).length!==2)return null;
   const selector=z.kind==='rooms'?forumSelector('forum rooms'):z.kind==='topics'&&typeof z.room==='string'?forumSelector('forum '+z.room):null;
   if(selector)return {kind:'forum',selector};
  }
- if(v.kind==='civic'){
-  const z=object(v.selector),state=typeof z.state==='string'&&requestedNewsState(z.state)===z.state?z.state:undefined;
+ if(v.kind==='civic'&&Object.keys(v).length===2){
+  const z=object(v.selector);
+  if(!Object.keys(z).every(k=>k==='article'||k==='room'||k==='state')||('article' in z)===('room' in z))return null;
+  const state=typeof z.state==='string'&&requestedNewsState(z.state)===z.state?z.state:undefined;
   if(z.state!==undefined&&!state)return null;
   const selector=typeof z.article==='string'?civicGuidanceSelector('guide '+z.article):typeof z.room==='string'?civicGuidanceSelector('guidance '+z.room):null;
   if(selector&&((z.article&&selector.article===z.article)||(z.room&&selector.room===z.room)))return {kind:'civic',selector:{...selector,...(state?{state}:{})}};
@@ -52,8 +55,9 @@ const permitted=(t:ServiceTask,s:Scopes)=>t.kind==='wallet'?(t.action==='airtime
 export function recentServiceTasks(rows:readonly HistoryRow[],scopes:Scopes):ServiceTask[]{
  const result:ServiceTask[]=[];
  for(const row of rows.slice(0,40)){
+  if(result.length>=9)break;
   const stored=checkedServiceTask(row.service_task);
-  if(stored){if(permitted(stored,scopes)&&!result.some(t=>t.kind===stored.kind))result.push(stored);continue;}
+  if(stored){if(permitted(stored,scopes)&&!result.some(t=>t.kind===stored.kind&&(stored.kind!=='wallet'||t.kind==='wallet'&&t.action===stored.action)))result.push(stored);continue;}
   if(row.service_task!=null)continue;
   if(typeof row.body!=='string'||typeof row.source_body!=='string')continue;
   if(scopes.news&&!result.some(t=>t.kind==='news')){
@@ -76,7 +80,6 @@ export function recentServiceTasks(rows:readonly HistoryRow[],scopes:Scopes):Ser
    const selector=header?forumSelector(header[1]==='Service rooms'?'forum rooms':'forum '+header[1]):null;
    if(selector)result.push({kind:'forum',selector});
   }
-  if(result.length===5)break;
  }
  return result;
 }

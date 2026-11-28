@@ -18,7 +18,7 @@ const row={job_id:'job-1',kind:'reply',message_id:'message-1',tenant_id:'tenant-
 
 function setup(overrides:Record<string,unknown>,options:{env?:Record<string,string>;fetch?:typeof fetch;
   transcribe?:(channelId:string,ciphertext:Buffer)=>Promise<string>;
-  previousDeliveredText?:string;taskHistory?:{body:string;source_body:string}[];receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
+  previousDeliveredText?:string;taskHistory?:{body?:string;source_body?:string;service_task?:unknown}[];receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
   const calls:{sql:string;parameters:unknown[]}[]=[];
   const pool={query:async(sql:string,params:unknown[]=[])=>{
     calls.push({sql,parameters:params});
@@ -75,6 +75,19 @@ describe('WhatsApp availability and owner takeover',()=>{
     await noMemory.worker.runOnce();
     expect(noMemory.calls.some(c=>c.sql.includes('SELECT m.body,source.body AS source_body'))).toBe(false);
     expect(provider).toHaveBeenCalledTimes(1);
+  });
+  it('lists distinct wallet navigation tasks and hides unqualified bill services',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,
+      MASANAWA_CITIZENVOICE_WHATSAPP_WALLET_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+    const taskHistory=[{service_task:{kind:'wallet',action:'utility'}},{service_task:{kind:'wallet',action:'send'}},
+      {service_task:{kind:'wallet',action:'request'}}];
+    const mock=setup({channel_id:channelId,body:'My tasks',role_level:5,permissions:['faq','advanced_actions']},{env,taskHistory});
+    await mock.worker.runOnce();
+    const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+    expect(outgoing?.parameters[3]).toContain('resume transfer');
+    expect(outgoing?.parameters[3]).toContain('resume money request');
+    expect(outgoing?.parameters[3]).not.toContain('resume utility payment');
   });
   it('retrieves state news on a recent delivered news follow-up without rewriting it through voice generation',async()=>{
     const channelId='12345678-1234-1234-1234-123456789abc';

@@ -11,7 +11,7 @@ import {matchesPublicNarration,publicNarrationScript} from './citizenvoice_narra
 import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
 import {recentServiceTasks,serviceTaskCommand,taskCheckpoint,type ServiceTask} from './citizenvoice_tasks.js';
 import {canReadForum,forumSelector,getForum,forumParticipationSelector,canOpenForumComposer,forumComposerLink} from './citizenvoice_forum.js';
-import {canHandoffWallet,walletAction,walletHandoff} from './citizenvoice_wallet.js';
+import {canHandoffWallet,walletAction,walletHandoff,walletTaskLabel} from './citizenvoice_wallet.js';
 import {changeDigest,digestAllowed,digestChannels,digestCommand,listDigests,queueDailyDigests,verifyDigest} from './citizenvoice_digest.js';
 import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
 
@@ -380,7 +380,7 @@ export function createWhatsAppWorker(input:Input){
         const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic,forum:canReadPublicForum,wallet:canWallet,bills:canBills,data:canRecoverData});
         if(taskCommand==='list'){
           const lines=tasks.map(task=>task.kind==='news'?(ha?'• Labarai: ':'• News: ')+(task.state?.toUpperCase()??'Nigeria')+(ha?' — ci gaba da labarai':' — resume news'):
-            task.kind==='wallet'?(ha?'• Ayyukan kuɗi — ci gaba da duba asusu':'• Wallet checkout — resume wallet'):
+            task.kind==='wallet'?'• '+walletTaskLabel(task.action,ha):
             task.kind==='data'?(ha?'• Sayen data — ci gaba da sayen data':'• Data recovery — resume data purchase'):
             task.kind==='forum'?(ha?'• Forum — ci gaba da Forum':'• Forum — resume forum'):
             (ha?'• Bayanin haƙƙoƙi da ayyuka — ci gaba da bayani':'• Civic guidance — resume guide'));

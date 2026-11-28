@@ -39,7 +39,22 @@ it('persists only bounded selectors and never restores financial authority',()=>
   {service_task:{kind:'civic',selector:{article:'tenancy',state:'kano'}}}];
  expect(recentServiceTasks(rows,scopes)).toEqual([{kind:'wallet',action:'send'},{kind:'data'},{kind:'civic',selector:{article:'tenancy',state:'kano'}}]);
  expect(checkedServiceTask({kind:'wallet',action:'send',amountKobo:100000})).toBeNull();
+ expect(checkedServiceTask({kind:'wallet',action:['send']})).toBeNull();
+ expect(checkedServiceTask({kind:'forum',selector:{kind:'rooms',privateText:'secret'}})).toBeNull();
+ expect(checkedServiceTask({kind:'civic',selector:{article:'tenancy',room:'cac'}})).toBeNull();
+ expect(checkedServiceTask({kind:'civic',selector:{article:'tenancy',recipient:'secret'}})).toBeNull();
  expect(checkedServiceTask({kind:'civic',selector:{article:'invalid'}})).toBeNull();
  expect(taskCheckpoint({kind:'news',state:'kano'},'Feed unavailable')).toBeNull();
  expect(taskCheckpoint({kind:'news',state:'kano'},'Citizenvoice News · KANO\n\nHeadline')).toEqual({kind:'news',state:'kano'});
+});
+
+it('retains distinct permitted wallet navigation checkpoints without duplicating or restoring amounts',()=>{
+ const rows=[{service_task:{kind:'wallet',action:'utility'}},{service_task:{kind:'wallet',action:'send'}},
+  {service_task:{kind:'wallet',action:'send'}},{service_task:{kind:'wallet',action:'airtime'}},
+  {service_task:{kind:'wallet',action:'request'}},{service_task:{kind:'data'}}];
+ expect(recentServiceTasks(rows,{news:false,civic:false,wallet:true,bills:true,data:true})).toEqual([
+  {kind:'wallet',action:'utility'},{kind:'wallet',action:'send'},{kind:'wallet',action:'airtime'},
+  {kind:'wallet',action:'request'},{kind:'data'}]);
+ expect(recentServiceTasks(rows,{news:false,civic:false,wallet:true,bills:false,data:false})).toEqual([
+  {kind:'wallet',action:'send'},{kind:'wallet',action:'request'}]);
 });
