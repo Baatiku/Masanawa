@@ -35,3 +35,10 @@ describe('Explicit daily information consent',()=>{
   expect(fetcher).not.toHaveBeenCalled();
  });
 });
+
+it('uses the consent language for opt-out instructions and never changes publisher titles',async()=>{
+ const query=vi.fn(async(sql:string,_params?:unknown[])=>({rows:sql.startsWith('SELECT s.*')?[{tenant_id:subject.tenantId,channel_id:channelId,thread_id:subject.threadId,kind:'news',scope:'kano',role_level:1,permissions:['faq'],number_purpose:'service',language:'auto',consent_body:'Karɓi labaran Kano kullum',consent_message_id:subject.messageId,day:'2026-11-28'}]:[]}));
+ const f=vi.fn(async()=>Response.json({items:[{title:'Original headline',publisher:'Publisher',publishedAt:new Date().toISOString(),url:'https://example.com/news',states:['kano']}]})) as unknown as typeof fetch;
+ await queueDailyDigests({query} as never,env,'https://example.com',f);
+ const body=query.mock.calls[1]?.[1]?.[5];expect(body).toContain('Original headline');expect(body).toContain('dakatar da labarai');
+});

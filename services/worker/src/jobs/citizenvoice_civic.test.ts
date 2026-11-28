@@ -37,3 +37,11 @@ it('routes standard Hausa civic questions to fixed verified guide selectors',()=
  expect(civicGuidanceSelector('Gyara lambar NIN')).toEqual({article:'nimc-self-service-modification'});
  expect(civicGuidanceSelector('Rajistar kasuwanci')).toEqual({article:'cac-business-registration'});
 });
+
+it('localizes civic notices while keeping the exact source reference and original steps',async()=>{
+ const payload={article:'tenancy',jurisdiction:'Kano',articles:[{id:'tenancy',title:'Tenancy',meaning:'Original legal guidance',steps:['Retain your agreement'],reference:'Reviewed law'}],local:[]};
+ const result=renderCivicGuidance(payload,{article:'tenancy',state:'kano'},true);
+ expect(result).toContain('Madogara: Reviewed law');expect(result).toContain('Retain your agreement');expect(result).toContain('Babu cikakken bayani');
+ const f=vi.fn(async()=>new Response('',{status:404})) as unknown as typeof fetch;
+ expect(await getCivicGuidance('https://example.com',{article:'tenancy'},f,true)).toContain('Babu wannan jagora');
+});

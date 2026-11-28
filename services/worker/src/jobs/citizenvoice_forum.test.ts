@@ -43,3 +43,10 @@ describe('QR-linked public Forum read scope',()=>{
   expect(result).toContain('forum cac');expect(result).not.toContain('INEC');
  });
 });
+
+it('localizes empty room and source outage notices without rewriting citizen titles',async()=>{
+ expect(renderForum({topics:[]},{kind:'topics',room:'cac'},'https://example.com',true)).toContain('Babu batutuwan');
+ expect(renderForum({moderated:true,rooms:[{id:'cac',name:'CAC'}]},{kind:'rooms'},'https://example.com',true)).toContain('Rubuta umarnin');
+ const f=vi.fn(async()=>new Response('',{status:503})) as unknown as typeof fetch;
+ expect(await getForum('https://example.com',{kind:'topics',room:'cac'},f,true)).toContain('Ban iya samo');
+});

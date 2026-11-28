@@ -87,13 +87,13 @@ export function hasDeliveredNewsContext(previous:unknown):boolean{
 }
 export function citizenvoiceReplyLanguage(configured:string,text:string):'en'|'ha'{
  if(configured==='ha'||configured==='en')return configured;
- return /(?:^|\s)(?:labarai|labaran|taimako|ayyuka|ayyukana|sannu|ku[ɗd]i|ku[ɗd]in|me za|fa|ha[ƙk][ƙk]o[ƙk]i|rajista|bu[ɗd]e|aika|tura|sayi|saya|sayen|siyan|biya|duba|ha[ɗd]a|dakatar|kar[ɓb]a|kar[ɓb]i|ci gaba|rasit)(?:\s|[.!?]|$)/iu.test(text.trim())?'ha':'en';
+ return /(?:^|\s)(?:labarai|labaran|taimako|ayyuka|ayyukana|sannu|ku[ɗd]i|ku[ɗd]in|me za|fa|ha[ƙk][ƙk]o[ƙk]i|rajista|bu[ɗd]e|aika|tura|sayi|saya|sayen|siyan|biya|duba|ha[ɗd]a|dakatar|kar[ɓb]a|kar[ɓb]i|ci gaba|rasit|ha[ƙk][ƙk]in|gyara|samun|yin rajistar|bayanan forum|[ɗd]akunan forum)(?:\s|[.!?]|$)/iu.test(text.trim())?'ha':'en';
 }
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 function line(v:unknown,max:number):string{
  return typeof v==='string'?v.replace(/[\r\n\t\u0000-\u001f]+/g,' ').replace(/https?:\/\/\S+/gi,'').trim().slice(0,max):'';
 }
-export function renderCitizenvoiceNews(payload:unknown,state:string|undefined,now=Date.now()):string|null{
+export function renderCitizenvoiceNews(payload:unknown,state:string|undefined,now=Date.now(),ha=false):string|null{
  const data=object(payload);
  if(!Array.isArray(data.items))return null;
  const seen=new Set<string>(),headlines:string[]=[];
@@ -108,11 +108,11 @@ export function renderCitizenvoiceNews(payload:unknown,state:string|undefined,no
   headlines.push(title+'\n'+publisher+' · '+new Date(date).toISOString().slice(0,10)+'\n'+url.href);
   if(headlines.length===3)break;
  }
- if(!headlines.length)return data.partial===true?'The news feed is partly unavailable. No recent matching publisher headlines could be verified.':'No recent matching publisher headlines are available in the current feed.';
- return 'Citizenvoice News'+(state?' · '+state.toUpperCase():' · Nigeria')+'\n\n'+headlines.join('\n\n')+(data.partial===true?'\n\nSome publishers are temporarily unavailable.':'');
+ if(!headlines.length)return data.partial===true?(ha?'Ba a samun wasu madogaran labarai a yanzu. Ban samu sabbin labaran da suka dace ba.':'The news feed is partly unavailable. No recent matching publisher headlines could be verified.'):(ha?'Babu sabbin labaran da suka dace a rumbun labarai na yanzu.':'No recent matching publisher headlines are available in the current feed.');
+ return 'Citizenvoice News'+(state?' · '+state.toUpperCase():' · Nigeria')+'\n\n'+headlines.join('\n\n')+(data.partial===true?(ha?'\n\nBa a samun wasu madogaran labarai a yanzu.':'\n\nSome publishers are temporarily unavailable.'):'');
 }
-export async function getCitizenvoiceNews(origin:string,state:string|undefined,fetcher:typeof fetch):Promise<string>{
- const failure='The Citizenvoice news feed is temporarily unavailable. I cannot verify the latest headlines right now.';
+export async function getCitizenvoiceNews(origin:string,state:string|undefined,fetcher:typeof fetch,ha=false):Promise<string>{
+ const failure=ha?'Ba a samun labaran Citizenvoice a yanzu. Ban iya tantance sabbin labarai ba.':'The Citizenvoice news feed is temporarily unavailable. I cannot verify the latest headlines right now.';
  try{
   const url=new URL('/api/news',origin);
   if(url.protocol!=='https:'||url.username||url.password)return failure;
@@ -122,6 +122,6 @@ export async function getCitizenvoiceNews(origin:string,state:string|undefined,f
   const reader=response.body.getReader(),decoder=new TextDecoder();let bytes=0,raw='';
   try{for(;;){const result=await reader.read();if(result.done)break;bytes+=result.value.byteLength;if(bytes>512000){await reader.cancel();return failure;}raw+=decoder.decode(result.value,{stream:true});}raw+=decoder.decode();}
   finally{reader.releaseLock();}
-  return renderCitizenvoiceNews(JSON.parse(raw),state)??failure;
+  return renderCitizenvoiceNews(JSON.parse(raw),state,Date.now(),ha)??failure;
  }catch{return failure;}
 }
