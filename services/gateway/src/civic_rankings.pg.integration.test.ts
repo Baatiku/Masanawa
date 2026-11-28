@@ -48,9 +48,11 @@ describe.skipIf(!url)('civic engagement rankings in real PostgreSQL',()=>{
    expect((await app.inject({url:'/v1/civic/public-assessments/not-a-subject'})).statusCode).toBe(404);
    const publicWithAuth=await app.inject({url:'/v1/civic/public-assessments/'+person,headers:{authorization:'Bearer other'}});
    expect(publicWithAuth.json()).toEqual(publicResult.json());
-   const post=async(id:string,score:number|null)=>app.inject({method:'POST',url:'/v1/civic/confidence/'+id,headers:{authorization:'Bearer viewer'},payload:score===null?{score:null}:{score,consentVersion:1}});
+   const post=async(id:string,score:number|null,consentVersion=2)=>app.inject({method:'POST',url:'/v1/civic/confidence/'+id,headers:{authorization:'Bearer viewer'},payload:score===null?{score:null}:{score,consentVersion}});
    expect((await post(agency,5)).statusCode).toBe(404);
    expect((await post(hidden,5)).statusCode).toBe(404);
+   const oldConfidence=await post(person,4,1);expect(oldConfidence.json()).toMatchObject({published:false,minimum:20,myRating:4,myLiveConsent:false});
+   expect((await app.inject({url:'/v1/civic/public-confidence/'+person})).json()).toMatchObject({published:false,minimum:20,count:null});
    const confidence=await post(person,4);expect(confidence.statusCode).toBe(200);expect(confidence.json().myRating).toBe(4);
    const original=await app.inject({url:'/v1/civic/ratings/'+person,headers:{authorization:'Bearer viewer'}});
    expect(original.json().myRating).toBeNull();
@@ -69,10 +71,10 @@ describe.skipIf(!url)('civic engagement rankings in real PostgreSQL',()=>{
    expect((await app.inject({url:'/v1/civic/assessment-history/'+person})).json()).toEqual({measure:'record',points:[]});
    const cohort=(await pool.query("SELECT user_id FROM identity.users WHERE tenant_id=$1 ORDER BY user_id LIMIT 20",[tenantId])).rows;
    // Four votes never produce an early snapshot.
-   for(const [i,voter] of cohort.slice(0,4).entries())await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,$4,1)',[tenantId,voter.user_id,person,i<2?4:2]);
+   for(const [i,voter] of cohort.slice(0,4).entries())await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,$4,2)',[tenantId,voter.user_id,person,i<2?4:2]);
    await captureCivicAssessmentHistory(pool,tenantId);
    expect((await pool.query("SELECT 1 FROM agents.civic_early_assessments WHERE tenant_id=$1 AND character_id=$2",[tenantId,person])).rows).toHaveLength(0);
-   await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,4,1)',[tenantId,cohort[4]!.user_id,person]);
+   await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,4,2)',[tenantId,cohort[4]!.user_id,person]);
    await captureCivicAssessmentHistory(pool,tenantId);
    expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:true,minimum:1,count:5,approval:60});
    // Move the observation to a completed day to exercise the release boundary.
@@ -86,7 +88,7 @@ describe.skipIf(!url)('civic engagement rankings in real PostgreSQL',()=>{
    expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:true,minimum:1,count:5,approval:0});
    expect((await pool.query('SELECT band_low FROM agents.civic_early_assessments WHERE tenant_id=$1 AND character_id=$2',[tenantId,person])).rows[0]?.band_low).toBe(50);
    expect((await app.inject({url:'/v1/civic/public-assessments/'+hidden})).statusCode).toBe(404);
-   for(const voter of cohort)await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,4,1) ON CONFLICT(tenant_id,user_id,character_id) DO UPDATE SET score=4',[tenantId,voter.user_id,person]);
+   for(const voter of cohort)await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,4,2) ON CONFLICT(tenant_id,user_id,character_id) DO UPDATE SET score=4',[tenantId,voter.user_id,person]);
    await captureCivicAssessmentHistory(pool,tenantId);await captureCivicAssessmentHistory(pool,tenantId);
    expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:true,minimum:1,count:20,approval:100});
    const snapshots=await pool.query("SELECT count(*)::integer AS n FROM agents.civic_assessment_history WHERE tenant_id=$1 AND character_id=$2",[tenantId,person]);
