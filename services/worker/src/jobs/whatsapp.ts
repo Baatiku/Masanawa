@@ -208,7 +208,9 @@ export function createWhatsAppWorker(input:Input){
     // Opt-out must take effect even while an assistant is paused or taken over.
     // Use explicit text only; a guessed audio transcription cannot grant consent.
     const stop=row.message_kind==='text'?digestCommand(row.body??''):null;
-    if(stop?.action==='unsubscribe'&&row.number_purpose==='service'&&digestChannels(input.env).includes(row.channel_id)){
+    if(stop?.action==='unsubscribe'&&row.number_purpose==='service'&&
+      (digestChannels(input.env).includes(row.channel_id)||
+       (await input.pool.query("SELECT 1 FROM security.whatsapp_digest_subscriptions WHERE tenant_id=$1 AND channel_id=$2 AND thread_id=$3 LIMIT 1",[row.tenant_id,row.channel_id,row.thread_id])).rows.length>0)){
       await changeDigest(input.pool,digestSubject(row),stop);
       if(row.enabled&&row.state==='connected'&&row.mode==='ai'&&row.reply_mode==='always'&&(row.text_replies||row.voice_replies))
         await enqueueReply(row,row.language==='ha'?'An dakatar da sabbin bayanan da ka yi rajista domin karɓa.':'Your requested subscription updates have been stopped.','authoritative_text');
