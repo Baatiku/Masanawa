@@ -21,6 +21,9 @@ type Row = {
 };
 const valid=(s:string)=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_:.-]{0,159}$/.test(s);
 const fail=(code:string,status=409):never=>{throw new NgnCallAdmissionError('ngn.call.'+code,status)};
+/** The standard zero-priced 3600-second review is a renewable free-call policy.
+ * Short internal/test admissions and all charged calls retain hard bounds. */
+const renewableFree=(r:Row)=>r.rate_kobo_per_started_second===0&&r.max_connected_seconds===3600;
 const actorKey=(a:NgnCallActor)=>{
   if(!valid(a.tenantId)||!valid(a.userId))fail('invalid_actor',422);
 };
@@ -68,7 +71,7 @@ export function createNgnCallAdmissions(pool:Pool,now:()=>Date=()=>new Date()){
   const observeTime=(r:Row,at:Date)=>{
     if(r.state!=='connected'||!r.connected_at) return;
     const observed=Number(r.connection_base_ms)+Math.max(0,at.getTime()-r.connected_at.getTime());
-    r.verified_connected_ms=String(Math.min(r.max_connected_seconds*1000,
+    r.verified_connected_ms=String(Math.min(renewableFree(r)?Number.MAX_SAFE_INTEGER:r.max_connected_seconds*1000,
       Math.max(Number(r.verified_connected_ms),observed)));
   };
   const requireLease=(r:Row,lease:string,at:Date)=>{
@@ -144,7 +147,7 @@ export function createNgnCallAdmissions(pool:Pool,now:()=>Date=()=>new Date()){
       return project(await mutate(actor,id,(r,at)=>{
         if(r.character_id!==characterId)fail('character_mismatch',403);
         if(r.state!=='reserved'||r.expires_at.getTime()<=at.getTime()||
-           Number(r.verified_connected_ms)>=r.max_connected_seconds*1000)fail('not_connectable');
+           (!renewableFree(r)&&Number(r.verified_connected_ms)>=r.max_connected_seconds*1000))fail('not_connectable');
         r.state='connecting';r.lease_id=leaseId;
         r.expires_at=new Date(at.getTime()+30000);
       }));
