@@ -11,6 +11,10 @@ const eligible=`p.state='published' AND p.author_type='publisher' AND pub.state=
  AND pub.rights_until>statement_timestamp()
  AND a.original_published_at BETWEEN statement_timestamp()-interval '7 days' AND statement_timestamp()+interval '5 minutes'
  AND (cardinality(a.states)>0 OR a.nationwide)`;
+// Conservative initial scope; uncertain and sensitive source categories do
+// not enter the paid generation path. All actual drafts require review.
+const draftEligible=`a.category IN ('education','infrastructure','agriculture','environment','public-services')
+ AND (a.headline || ' ' || a.summary) !~* '\\m(election|elections|electoral|campaign|candidate|candidates|party|parties|vote|voter|ballot|politician|political|attack|attacks|killed|kidnap|terror|violence|religious|ethnic|zabe|zaben|jamiyyar|kisan|harin)\\M'`;
 const joins=`JOIN feed.news_articles a ON a.tenant_id=e.tenant_id AND a.post_id=e.post_id AND a.content_hash=e.content_hash
  JOIN feed.posts p ON p.tenant_id=a.tenant_id AND p.id=a.post_id
  JOIN feed.news_publishers pub ON pub.tenant_id=a.tenant_id AND pub.publisher_id=a.publisher_id`;
@@ -24,8 +28,8 @@ export function createAiEditorialRepository(pool:Pool){
    await client.query(`INSERT INTO feed.ai_contributor_versions(tenant_id,contributor_id,identity_version,definition)
     SELECT $1,r.id,r.version,r.definition FROM jsonb_to_recordset($2::jsonb) AS r(id text,version integer,definition jsonb)
     ON CONFLICT DO NOTHING`,[tenant,JSON.stringify(PLATFORM_CONTRIBUTORS.map(i=>({id:i.id,version:i.identityVersion,definition:i})))]);
-   const r=await client.query(`INSERT INTO feed.ai_editorial_assessments(tenant_id,post_id,content_hash,source_url)
-    SELECT a.tenant_id,a.post_id,a.content_hash,a.source_url FROM feed.news_articles a
+   const r=await client.query(`INSERT INTO feed.ai_editorial_assessments(tenant_id,post_id,content_hash,source_url,state)
+    SELECT a.tenant_id,a.post_id,a.content_hash,a.source_url,CASE WHEN ${draftEligible} THEN 'pending' ELSE 'abstained' END FROM feed.news_articles a
     JOIN feed.posts p ON p.tenant_id=a.tenant_id AND p.id=a.post_id
     JOIN feed.news_publishers pub ON pub.tenant_id=a.tenant_id AND pub.publisher_id=a.publisher_id
     WHERE a.tenant_id=$1 AND ${eligible} AND a.content_hash ~ '^[a-f0-9]{64}$'
@@ -40,12 +44,14 @@ export function createAiEditorialRepository(pool:Pool){
   const claim=await withTransaction(pool,async client=>{
    const policy=await client.query("SELECT enabled FROM feed.ai_editorial_policy WHERE tenant_id=$1 AND enabled FOR UPDATE",[tenant]);
    if(!policy.rows.length)return null;
+   await client.query(`UPDATE feed.ai_editorial_generation_attempts SET state='failed',finished_at=clock_timestamp()
+    WHERE tenant_id=$1 AND state='reserved' AND created_at<statement_timestamp()-interval '5 minutes'`,[tenant]);
    const budget=await client.query("SELECT count(*)::int AS used FROM feed.ai_editorial_generation_attempts WHERE tenant_id=$1 AND created_at>=statement_timestamp()-interval '24 hours'",[tenant]);
    if(Number(budget.rows[0]?.used??20)>=20)return null;
    const r=await client.query(`SELECT e.post_id::text AS "postId",e.content_hash AS "contentHash",e.revision,a.headline,a.summary,a.category,a.source_url AS "sourceUrl"
     FROM feed.ai_editorial_assessments e ${joins}
     WHERE e.tenant_id=$1 AND e.state='pending' AND ${eligible}
-    AND a.category IN ('education','infrastructure','agriculture','environment','public-services')
+    AND ${draftEligible}
     AND NOT EXISTS(SELECT 1 FROM feed.ai_editorial_generation_attempts g WHERE g.tenant_id=e.tenant_id AND g.post_id=e.post_id AND g.content_hash=e.content_hash)
     ORDER BY e.created_at,e.post_id LIMIT 1 FOR UPDATE OF e SKIP LOCKED`,[tenant]);
    const row=r.rows[0];if(!row)return null;
@@ -81,7 +87,7 @@ export function createAiEditorialRepository(pool:Pool){
      FROM feed.news_articles a JOIN feed.posts p ON p.tenant_id=a.tenant_id AND p.id=a.post_id
      JOIN feed.news_publishers pub ON pub.tenant_id=a.tenant_id AND pub.publisher_id=a.publisher_id
      WHERE e.tenant_id=$1 AND e.post_id=$2::uuid AND e.content_hash=$3 AND e.revision=$4 AND e.state='pending'
-     AND a.tenant_id=e.tenant_id AND a.post_id=e.post_id AND a.content_hash=e.content_hash AND ${eligible} RETURNING e.revision`,
+     AND a.tenant_id=e.tenant_id AND a.post_id=e.post_id AND a.content_hash=e.content_hash AND ${eligible} AND ${draftEligible} RETURNING e.revision`,
      [tenant,claim.postId,claim.contentHash,claim.revision,state==="drafted"?"draft":"abstained",claim.identity.id,claim.identity.identityVersion,body]);
     if(!r.rows.length)state="discarded";
    }
