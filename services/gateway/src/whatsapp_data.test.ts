@@ -22,6 +22,8 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
         threadId,bundleId:'MTN:DATA',version:'v1',recipientPhone:'08012345678',
         idempotencyKey:'wa_abc123456789012345',reviewedCostKobo:100000}});
       expect(buy.statusCode).toBe(403);
+      const resume=await app.inject({method:'POST',url:'/v1/whatsapp/link/data/resume',payload:{threadId,idempotencyKey:'wa_abc123456789012345',reviewedCostKobo:100000,confirmed:true}});
+      expect(resume.statusCode).toBe(403);
       expect(pay).not.toHaveBeenCalled();expect(approved).not.toHaveBeenCalled();expect(liveItems).not.toHaveBeenCalled();
     }finally{await app.close();}
   });
@@ -99,6 +101,7 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
     const query=vi.fn(async(sql:string,parameters:unknown[]=[])=>{
       if(sql.includes('SELECT t.thread_id FROM security.whatsapp_account_links'))return {rows:[{thread_id:threadId}]};
       if(sql.includes('SELECT bundle_id,version,recipient_phone'))return {rows:rows.has(String(parameters[2]))?[rows.get(String(parameters[2]))]:[]};
+      if(sql.includes('SELECT bundle_id,version,recipient_phone,reviewed_cost_kobo,state,operation_id'))return {rows:[{bundle_id:'MTN:DATA',version:'v1',recipient_phone:'08012345678',reviewed_cost_kobo:10000,state:'requested',operation_id:null}]};
       if(sql.includes('SELECT coalesce(sum(reviewed_cost_kobo)'))return {rows:[{total:'0'}]};
       if(sql.includes('INSERT INTO security.whatsapp_purchase_approvals')){
         rows.set(String(parameters[3]),{bundle_id:parameters[4],version:parameters[5],recipient_phone:parameters[6],cost:parameters[7],thread_id:parameters[2]});
@@ -126,6 +129,14 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
       expect(first.json()).toMatchObject({state:'delivered',currency:'NGN'});
       const retry=await app.inject({method:'POST',url:'/v1/whatsapp/link/data/buy',payload:body});
       expect(retry.statusCode).toBe(200);
+      const resumeBody={threadId,idempotencyKey:key,reviewedCostKobo:10000,confirmed:true};
+      const changed=await app.inject({method:'POST',url:'/v1/whatsapp/link/data/resume',payload:{...resumeBody,reviewedCostKobo:12000}});
+      expect(changed.statusCode).toBe(409);
+      const unconfirmed=await app.inject({method:'POST',url:'/v1/whatsapp/link/data/resume',payload:{...resumeBody,confirmed:false}});
+      expect(unconfirmed.statusCode).toBe(400);
+      const resumed=await app.inject({method:'POST',url:'/v1/whatsapp/link/data/resume',payload:resumeBody});
+      expect(resumed.statusCode).toBe(200);
+      expect(resumed.json()).toMatchObject({state:'delivered'});
       expect(pay).toHaveBeenCalledTimes(1);
       expect(query.mock.calls.filter(c=>c[0].includes('INSERT INTO security.whatsapp_purchase_approvals'))).toHaveLength(1);
       expect(query.mock.calls.some(c=>c[0].includes('INSERT INTO security.whatsapp_messages'))).toBe(true);
