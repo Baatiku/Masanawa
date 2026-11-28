@@ -44,6 +44,20 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
 }
 
 describe('WhatsApp availability and owner takeover',()=>{
+  it('retrieves published Forum topics only on explicitly qualified service channels',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({topics:[{id:'6c7eb432-2250-4d76-8ae4-17a41bbc92ca',room:'cac',title:'Business registration question',system_channel:false}]}));
+    const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+    const mock=setup({channel_id:channelId,body:'Forum updates CAC'},{env,fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).toHaveBeenCalledOnce();
+    expect(provider).toHaveBeenCalledWith('https://example.com/api/forum/topics?room=cac&sort=recent',expect.any(Object));
+    const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+    expect(outgoing?.parameters[3]).toContain('Business registration question');
+    const denied=setup({channel_id:channelId,body:'Forum updates CAC'},{env:{...env,MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS:''},fetch:provider as unknown as typeof fetch});
+    await denied.worker.runOnce();
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
   it('resumes a permitted earlier read-only task after an unrelated conversation without using Gemini',async()=>{
     const channelId='12345678-1234-1234-1234-123456789abc';
     const provider=vi.fn(async()=>Response.json({items:[{title:'Fresh headline',publisher:'Publisher',publishedAt:new Date().toISOString(),url:'https://example.com/news',states:['katsina']}]}));
