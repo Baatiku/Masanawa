@@ -6,6 +6,8 @@ describe('Read-only service task resumption',()=>{
   expect(serviceTaskCommand('Ci gaba da labarai')).toBe('news');
   expect(serviceTaskCommand('Continue guide')).toBe('civic');
   expect(serviceTaskCommand('My tasks')).toBe('list');
+  expect(serviceTaskCommand('Resume forum')).toBe('forum');
+  expect(serviceTaskCommand('Ci gaba da Forum')).toBe('forum');
   expect(serviceTaskCommand('Continue my data purchase')).toBeNull();
  });
  it('restores the most recent selector of each permitted service independently',()=>{
@@ -16,6 +18,13 @@ describe('Read-only service task resumption',()=>{
   expect(recentServiceTasks(rows,{news:true,civic:true})).toEqual([{kind:'civic',selector:{article:'tenancy',state:'kano'}},{kind:'news',state:'katsina'}]);
   expect(recentServiceTasks(rows,{news:false,civic:true})).toHaveLength(1);
   expect(recentServiceTasks(rows,{news:false,civic:false})).toEqual([]);
+ });
+ it('recovers only approved read-only Forum room selectors, including resumed requests',()=>{
+  const rows=[{body:'Citizenvoice Forum · CAC\n\nRecent topics',source_body:'Resume forum'},
+    {body:'Citizenvoice Forum · NIMC\n\nOlder topics',source_body:'Forum NIMC'}];
+  expect(recentServiceTasks(rows,{news:false,civic:false,forum:true})).toEqual([{kind:'forum',selector:{kind:'topics',room:'cac'}}]);
+  expect(recentServiceTasks(rows,{news:false,civic:false,forum:false})).toEqual([]);
+  expect(recentServiceTasks([{body:'Citizenvoice Forum · NATIONAL\n\nOther',source_body:'Forum national'}],{news:false,civic:false,forum:true})).toEqual([]);
  });
  it('ignores unavailable or unknown results and unrecognized civic selectors',()=>{
   expect(recentServiceTasks([{body:'Citizenvoice News · UNKNOWN\n\nHeadline',source_body:'News'},
