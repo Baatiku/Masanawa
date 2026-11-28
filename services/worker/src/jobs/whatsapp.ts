@@ -394,11 +394,11 @@ export function createWhatsAppWorker(input:Input){
           ORDER BY m.created_at DESC,m.message_id DESC LIMIT 40`,[row.tenant_id,row.thread_id,row.channel_id,row.inbound_created_at]);
         const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic,forum:canReadPublicForum,wallet:canWallet,bills:canBills,data:canRecoverData});
         if(taskCommand==='list'){
-          const lines=tasks.map(task=>task.kind==='news'?(ha?'• Labarai: ':'• News: ')+(task.state?.toUpperCase()??'Nigeria')+(ha?' — ci gaba da labarai':' — resume news'):
+          const lines=tasks.map(task=>task.kind==='news'?(ha?'• Labarai: ':'• News: ')+(task.state?.toUpperCase()??'Nigeria')+(ha?' — Labaran ':' — News ')+(task.state??'Nigeria'):
             task.kind==='wallet'?'• '+walletTaskLabel(task.action,ha):
             task.kind==='data'?(ha?'• Sayen data — ci gaba da sayen data':'• Data recovery — resume data purchase'):
-            task.kind==='forum'?(ha?'• Forum — ci gaba da Forum':'• Forum — resume forum'):
-            (ha?'• Bayanin haƙƙoƙi da ayyuka — ci gaba da bayani':'• Civic guidance — resume guide'));
+            task.kind==='forum'?(ha?'• Forum: ':'• Forum: ')+(task.selector.kind==='rooms'?'Forum rooms':'Forum '+task.selector.room):
+            (ha?'• Jagora: ':'• Civic guidance: ')+(task.selector.article?'guide '+task.selector.article:'guidance '+task.selector.room)+(task.selector.state?' ('+task.selector.state+')':''));
           await enqueueReply(row,lines.length?(ha?'Ayyukan da ka duba kwanan nan:\n':'Recently viewed services:\n')+lines.join('\n'):(ha?'Babu aikin da za a ci gaba da shi a cikin tarihin da aka adana.':'No recently viewed resumable services.'),'authoritative_text');return;
         }
         const task=tasks.find(t=>t.kind===taskCommand);
@@ -687,15 +687,26 @@ export function createWhatsAppWorker(input:Input){
         AND claimed_at<clock_timestamp()-interval '5 minutes' AND attempts<3`);
       await input.pool.query(`UPDATE security.whatsapp_jobs SET state='failed',last_error_code='generation_retry_exhausted'
         WHERE kind='reply' AND state='claimed' AND claimed_at<clock_timestamp()-interval '5 minutes' AND attempts>=3`);
-      await input.pool.query(`UPDATE security.whatsapp_jobs SET state='uncertain',last_error_code='outbound_worker_interrupted'
-        WHERE kind='send' AND state='claimed' AND claimed_at<clock_timestamp()-interval '5 minutes'`);
-      const claims=await input.pool.query(`WITH picked AS (
-        SELECT job_id FROM security.whatsapp_jobs WHERE state='pending' AND available_at<=clock_timestamp()
-        ORDER BY created_at LIMIT 15 FOR UPDATE SKIP LOCKED
-      ) UPDATE security.whatsapp_jobs j SET state='claimed',attempts=j.attempts+1,claimed_at=clock_timestamp()
-        FROM picked WHERE j.job_id=picked.job_id RETURNING j.job_id`);
-      let completed=0;
-      for(const claimed of claims.rows){
+      await input.pool.query(`WITH interrupted AS (
+        UPDATE security.whatsapp_jobs SET state='uncertain',last_error_code='outbound_worker_interrupted',claimed_at=NULL
+        WHERE kind='send' AND state='claimed' AND claimed_at<clock_timestamp()-interval '5 minutes'
+        RETURNING tenant_id,channel_id,message_id
+      ) UPDATE security.whatsapp_messages m SET delivery_state='uncertain',error_code='outbound_worker_interrupted'
+        FROM interrupted i WHERE m.tenant_id=i.tenant_id AND m.channel_id=i.channel_id AND m.message_id=i.message_id
+          AND m.provider_message_id IS NULL AND m.delivery_state='queued'`);
+      // Snapshot candidates, but acquire each lease only immediately before
+      // processing. A slow voice generation must not age the remaining jobs'
+      // leases before their network calls have even begun.
+      const candidates=await input.pool.query(`SELECT job_id FROM security.whatsapp_jobs WHERE state='pending'
+        AND available_at<=clock_timestamp() ORDER BY created_at,job_id LIMIT 15`);
+      let completed=0,claimedCount=0;
+      for(const candidate of candidates.rows){
+        const claims=await input.pool.query(`WITH picked AS (
+          SELECT job_id FROM security.whatsapp_jobs WHERE job_id=$1 AND state='pending'
+            AND available_at<=clock_timestamp() FOR UPDATE SKIP LOCKED
+        ) UPDATE security.whatsapp_jobs j SET state='claimed',attempts=j.attempts+1,claimed_at=clock_timestamp()
+          FROM picked WHERE j.job_id=picked.job_id RETURNING j.job_id`,[candidate.job_id]);
+        const claimed=claims.rows[0];if(!claimed)continue;claimedCount++;
         const q=await input.pool.query(`SELECT j.job_id,j.kind,j.message_id,j.tenant_id,j.channel_id,
           m.body,m.direction,m.kind AS message_kind,m.media_payload_ciphertext,m.reply_to_message_id,m.operator_request_id,m.thread_id,
           m.created_at AS inbound_created_at,original.created_at AS source_created_at,
@@ -730,7 +741,7 @@ export function createWhatsAppWorker(input:Input){
       // Reuse the existing durable outbox; only inspect the digest table when
       // a dedicated channel has been explicitly qualified.
       if(digestChannels(input.env).length)await queueDailyDigests(input.pool,input.env,publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),call);
-      return {claimed:claims.rows.length,completed};
+      return {claimed:claimedCount,completed};
     },
   };
 }

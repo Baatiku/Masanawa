@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
 import type { Pool } from '@masanawa/postgres';
 import type { OpsAdminDashboardService } from './admin_dashboard.js';
+import { readWhatsAppOperationalHealth } from './whatsapp_health.js';
 import { evaluateWhatsAppAction, validateWhatsAppPermissions, type WhatsAppPermission, type WhatsAppRoleLevel } from './whatsapp_policy.js';
 
 export class WhatsAppAdminError extends Error {
@@ -425,6 +426,8 @@ export function createWhatsAppAdmin(input:Input){
     },
     async analytics(auth:string|undefined,id:string){
       const actor=await read(auth);if(!isId(id))throw new WhatsAppAdminError(422,'invalid_channel');
+      const operational=await readWhatsAppOperationalHealth(input.pool,actor.tenantId,id,input.env);
+      if(!operational)throw new WhatsAppAdminError(404,'channel_not_found');
       const result=await input.pool.query(`SELECT count(*) FILTER(WHERE direction='inbound')::int AS "inboundMessages",
         count(*) FILTER(WHERE direction='outbound')::int AS "outboundMessages",
         count(*) FILTER(WHERE delivery_state='failed')::int AS "failedMessages",
@@ -452,7 +455,7 @@ export function createWhatsAppAdmin(input:Input){
       const subscriptions=await input.pool.query(`SELECT count(*) FILTER(WHERE enabled AND kind='news')::int AS "newsSubscriptions",
         count(*) FILTER(WHERE enabled AND kind='forum')::int AS "forumSubscriptions"
         FROM security.whatsapp_digest_subscriptions WHERE tenant_id=$1 AND channel_id=$2`,[actor.tenantId,id]);
-      return {...result.rows[0],...jobs.rows[0],...subscriptions.rows[0],costsVerified:false,salesVerified:true,
+      return {...result.rows[0],...jobs.rows[0],...subscriptions.rows[0],operational,costsVerified:false,salesVerified:true,
         providerBilling:'Linked-device transport has no Meta Cloud API billing feed',
         dataSales:data.rows,deliveredOrders:sales.rows[0]?.deliveredOrders??0,
         deliveredSalesKobo:Number(sales.rows[0]?.deliveredSalesKobo??0)};

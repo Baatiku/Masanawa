@@ -49,15 +49,16 @@ export function taskCheckpoint(task:ServiceTask|undefined,text:string):ServiceTa
  if(checked.kind==='forum'&&!text.startsWith('Citizenvoice Forum · '))return null;
  return checked;
 }
+const identity=(t:ServiceTask)=>JSON.stringify(t);
 const permitted=(t:ServiceTask,s:Scopes)=>t.kind==='wallet'?(t.action==='airtime'||t.action==='utility'?s.bills:s.wallet):s[t.kind];
 /** Only derive read-only selectors from previously delivered assistant results
  * and the corresponding inbound question. Never replay financial actions. */
 export function recentServiceTasks(rows:readonly HistoryRow[],scopes:Scopes):ServiceTask[]{
  const result:ServiceTask[]=[];
  for(const row of rows.slice(0,40)){
-  if(result.length>=9)break;
+  if(result.length>=12)break;
   const stored=checkedServiceTask(row.service_task);
-  if(stored){if(permitted(stored,scopes)&&!result.some(t=>t.kind===stored.kind&&(stored.kind!=='wallet'||t.kind==='wallet'&&t.action===stored.action)))result.push(stored);continue;}
+  if(stored){if(permitted(stored,scopes)&&!result.some(t=>identity(t)===identity(stored)))result.push(stored);continue;}
   if(row.service_task!=null)continue;
   if(typeof row.body!=='string'||typeof row.source_body!=='string')continue;
   if(scopes.news&&!result.some(t=>t.kind==='news')){
@@ -83,3 +84,4 @@ export function recentServiceTasks(rows:readonly HistoryRow[],scopes:Scopes):Ser
  }
  return result;
 }
+

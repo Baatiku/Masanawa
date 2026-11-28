@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {describe,expect,it} from 'vitest';
+import {readWhatsAppOperationalHealth} from './whatsapp_health.js';
 
 describe('WhatsApp linked-device canonical PostgreSQL migration',()=>{
   it('creates independent sessions, assistant policy, encrypted credentials and immutable audit',async()=>{
@@ -34,6 +35,9 @@ describe('WhatsApp linked-device canonical PostgreSQL migration',()=>{
         WHERE channel_id=$1`,[result.rows[0]!.channel_id]);
       const stored=await db.query<{number_purpose:string}>(`SELECT number_purpose FROM security.whatsapp_assistants WHERE channel_id=$1`,[result.rows[0]!.channel_id]);
       expect(stored.rows[0]?.number_purpose).toBe('personal');
+      const health=await readWhatsAppOperationalHealth(db as never,'tenant_1',result.rows[0]!.channel_id,{});
+      expect(health).toMatchObject({state:'pending',numberPurpose:'personal',claimedJobs:0,staleClaims:0,recentVoiceFallbacks:0});
+      expect(await readWhatsAppOperationalHealth(db as never,'other_tenant',result.rows[0]!.channel_id,{})).toBeNull();
       const thread=await db.query<{thread_id:string}>(`INSERT INTO security.whatsapp_threads(tenant_id,channel_id,customer_wa_id) VALUES('tenant_1',$1,'2348012345678@s.whatsapp.net') RETURNING thread_id`,[result.rows[0]!.channel_id]);
       const consent='7c7eb432-2250-4d76-8ae4-17a41bbc92ca';
       await db.query(`INSERT INTO security.whatsapp_digest_subscriptions(tenant_id,channel_id,thread_id,kind,scope,enabled,consent_message_id,consent_at,next_due_at)

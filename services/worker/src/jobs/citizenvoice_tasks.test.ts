@@ -58,3 +58,11 @@ it('retains distinct permitted wallet navigation checkpoints without duplicating
  expect(recentServiceTasks(rows,{news:false,civic:false,wallet:true,bills:false,data:false})).toEqual([
   {kind:'wallet',action:'send'},{kind:'wallet',action:'request'}]);
 });
+
+it('keeps multiple distinct typed information tasks rather than overwriting a different state, guide or room',()=>{
+ const rows=[{service_task:{kind:'news',state:'kano'}},{service_task:{kind:'news',state:'lagos'}},{service_task:{kind:'news',state:'kano'}},
+  {service_task:{kind:'civic',selector:{article:'tenancy',state:'kano'}}},{service_task:{kind:'civic',selector:{article:'arrest'}}},
+  {service_task:{kind:'forum',selector:{kind:'topics',room:'cac'}}},{service_task:{kind:'forum',selector:{kind:'topics',room:'nimc'}}}];
+ expect(recentServiceTasks(rows,{news:true,civic:true,forum:true})).toHaveLength(6);
+ expect(recentServiceTasks(rows,{news:false,civic:true,forum:false})).toHaveLength(2);
+});
