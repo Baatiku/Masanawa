@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import type {FastifyInstance} from 'fastify';
 import Type from 'typebox';
 import {withTransaction,type Pool} from '@masanawa/postgres';
-import {projectVerifiedWholeGbBundles,quoteVerifiedWholeGb,NgnDataCatalogueError} from './ngn_data/data_catalogue.js';
+import {normalizeNigerianMobile,projectVerifiedWholeGbBundles,quoteVerifiedWholeGb,NgnDataCatalogueError} from './ngn_data/data_catalogue.js';
 import {createNgnDataPurchaseService} from './ngn_data/data_purchase_service.js';
 import type {NgnDataCataloguePorts} from './ngn_data/data_catalogue_routes.js';
 import type {NgnDataPurchaseRoutes} from './ngn_data/data_purchase_routes.js';
@@ -147,22 +147,25 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
     try{
       const a=await actor(q.headers.authorization);const {threadId,idempotencyKey}=q.query as {threadId:string;idempotencyKey:string};
       await linked(a,threadId,'transaction_status');
-      const approval=await input.pool.query(`SELECT operation_id,reviewed_cost_kobo,bundle_id,recipient_phone FROM security.whatsapp_purchase_approvals
+      const approval=await input.pool.query(`SELECT operation_id,reviewed_cost_kobo,bundle_id,version,recipient_phone FROM security.whatsapp_purchase_approvals
         WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4`,[a.tenantId,a.userId,threadId,idempotencyKey]);
       const record=approval.rows[0];
       if(!record){r.code(404);return {error:'purchase_not_found'};}
-      let operationId=record.operation_id as string|undefined;
-      if(!operationId){
-        // Gateway may have stopped after canonical admission but before updating
-        // the WhatsApp approval. Recover by the original account-scoped key,
-        // never dispatch a new provider purchase from a status request.
-        try{operationId=(await service.readOriginal(a,idempotencyKey)).operationId;}
-        catch(e){
-          if(e instanceof Error&&e.message==='data_redemption_not_found')
-            return {operationId:null,state:'requested',costKobo:Number(record.reviewed_cost_kobo)};
-          throw e;
-        }
+      // Always bind status and receipts to the original account-scoped
+      // canonical operation and its reviewed intent, even if an operation_id
+      // was previously persisted. An unrelated purchase must not satisfy this approval.
+      let original:Awaited<ReturnType<typeof service.readOriginal>>;
+      try{original=await service.readOriginal(a,idempotencyKey);}
+      catch(e){
+        if(!record.operation_id&&e instanceof Error&&e.message==='data_redemption_not_found')
+          return {operationId:null,state:'requested',costKobo:Number(record.reviewed_cost_kobo)};
+        throw e;
       }
+      if((record.operation_id&&record.operation_id!==original.operationId)||
+        String(record.bundle_id)!==original.bundleId||String(record.version)!==original.version||
+        normalizeNigerianMobile(String(record.recipient_phone))!==original.recipientPhone||
+        Number(record.reviewed_cost_kobo)!==original.costKobo)throw Error('purchase_conflict');
+      const operationId=original.operationId;
       const result=await service.reconcile(a,operationId);
       await input.pool.query(`UPDATE security.whatsapp_purchase_approvals SET state=$5,operation_id=$6
         WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4`,[a.tenantId,a.userId,threadId,idempotencyKey,result.state,operationId]);
