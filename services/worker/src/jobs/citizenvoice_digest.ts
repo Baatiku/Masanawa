@@ -76,7 +76,8 @@ export async function verifyDigest(pool:Pick<Pool,'query'>,env:Env,ctx:Context,s
  if(!m||!digestAllowed(ctx,env,m[1] as Kind))return false;
  const r=await pool.query("SELECT 1 FROM security.whatsapp_digest_subscriptions s "+joinSql+
   " WHERE s.tenant_id=$1 AND s.channel_id=$2 AND s.thread_id=$3 AND s.kind=$4 AND s.consent_message_id=$5 AND s.enabled AND "+allowedSql+
-  " AND to_char(clock_timestamp() AT TIME ZONE 'Africa/Lagos','YYYY-MM-DD')=$6 AND (clock_timestamp() AT TIME ZONE 'Africa/Lagos')::time BETWEEN time '09:00' AND time '10:00'",
+  " AND to_char(clock_timestamp() AT TIME ZONE 'Africa/Lagos','YYYY-MM-DD')=$6 AND (clock_timestamp() AT TIME ZONE 'Africa/Lagos')::time BETWEEN time '09:00' AND time '10:00'"+
+  " AND NOT EXISTS(SELECT 1 FROM security.whatsapp_messages m WHERE m.tenant_id=s.tenant_id AND m.channel_id=s.channel_id AND m.thread_id=s.thread_id AND m.direction='inbound' AND m.created_at>=s.consent_at AND m.kind='text' AND lower(trim(m.body)) ~ '^(unsubscribe|stop updates|stop)( (news|forum|all))?[.!?]*$')",
   [subject.tenantId,ctx.channelId,subject.threadId,m[1],m[2],m[3]]);
  return r.rows.length>0;
 }
