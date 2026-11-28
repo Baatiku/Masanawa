@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {canReadForum,forumSelector,getForum,renderForum} from './citizenvoice_forum.js';
+import {canReadForum,forumSelector,getForum,renderForum,forumParticipationSelector,canOpenForumComposer} from './citizenvoice_forum.js';
 const channelId='12345678-1234-1234-1234-123456789abc',ctx={channelId,numberPurpose:'service',roleLevel:1,permissions:['faq']};
 describe('QR-linked public Forum read scope',()=>{
  it('requires separate explicit channel qualification and refuses political or publication actions',()=>{
@@ -11,6 +11,15 @@ describe('QR-linked public Forum read scope',()=>{
   expect(forumSelector('Forum rooms')).toEqual({kind:'rooms'});
   expect(forumSelector('Latest forum updates in CAC')).toEqual({kind:'topics',room:'cac'});
   for(const text of ['post in CAC forum','forum national','forum inec','forum CAC 08012345678','vote in forum'])expect(forumSelector(text)).toBeNull();
+ });
+ it('allows explicit composer navigation but not arbitrary text or political rooms',()=>{
+  const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS:channelId};
+  expect(forumParticipationSelector('Create a topic in CAC forum')).toEqual({room:'cac'});
+  expect(forumParticipationSelector('post in tenants')).toEqual({room:'tenants'});
+  expect(forumParticipationSelector('post in national')).toBeNull();
+  expect(forumParticipationSelector('post in CAC with my complaint')).toBeNull();
+  expect(canOpenForumComposer(ctx,env)).toBe(false);
+  expect(canOpenForumComposer(ctx,{...env,MASANAWA_CITIZENVOICE_WHATSAPP_PARTICIPATION_CHANNELS:channelId})).toBe(true);
  });
  it('projects only bounded room-matched public titles and canonical links without bodies or identifiers',async()=>{
   const selector={kind:'topics',room:'cac'} as const;

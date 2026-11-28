@@ -8,7 +8,7 @@ import {formatWhatsAppTranscript,generateLiveReply,LiveProviderError,withGeminiK
 import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
 import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
 import {recentServiceTasks,serviceTaskCommand} from './citizenvoice_tasks.js';
-import {canReadForum,forumSelector,getForum} from './citizenvoice_forum.js';
+import {canReadForum,forumSelector,getForum,forumParticipationSelector,canOpenForumComposer,forumComposerLink} from './citizenvoice_forum.js';
 import {canHandoffWallet,walletAction,walletHandoff} from './citizenvoice_wallet.js';
 import {changeDigest,digestAllowed,digestChannels,digestCommand,listDigests,queueDailyDigests,verifyDigest} from './citizenvoice_digest.js';
 import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
@@ -325,6 +325,8 @@ export function createWhatsAppWorker(input:Input){
       }
       const wallet=walletAction(body);
       if(wallet&&canHandoffWallet(serviceContext,input.env,wallet)){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),wallet,ha),'authoritative_text');return;}
+      const compose=forumParticipationSelector(body);
+      if(compose&&canOpenForumComposer(serviceContext,input.env)){await enqueueReply(row,forumComposerLink(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),compose,ha),'authoritative_text');return;}
       const forum=forumSelector(body);
       if(forum&&canReadPublicForum){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),forum,call),'authoritative_text');return;}
       const taskCommand=serviceTaskCommand(body);
@@ -363,7 +365,7 @@ export function createWhatsAppWorker(input:Input){
         if(hasDeliveredNewsContext(previous.rows[0]?.body))intent='news';
       }
       if(intent==='menu'&&skills.some(s=>s.id==='help')){
-        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',bills:'Sayen katin waya da biyan kuɗin wuta',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
+        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',forum_compose:'Rubuta sabon batu a Forum (create topic in CAC)',bills:'Sayen katin waya da biyan kuɗin wuta',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
           (row.remember_context&&(canReadNews||canReadCivic)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+

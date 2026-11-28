@@ -15,6 +15,19 @@ export function forumSelector(message:string):Selector|null{
  const room=rooms.find(x=>x===m?.[1]);
  return room?{kind:'topics',room}:null;
 }
+export function forumParticipationSelector(message:string):{room:Room}|null{
+ const s=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ const m=s.match(/^(?:create (?:a )?topic|post|start (?:a )?discussion) (?:in|on) (?:the )?([a-z]+)(?: forum)?$/);
+ const room=rooms.find(x=>x===m?.[1]);return room?{room}:null;
+}
+export function canOpenForumComposer(ctx:Context,env:Env):boolean{
+ return availableCitizenvoiceSkills(ctx,env).some(s=>s.id==='forum_compose');
+}
+export function forumComposerLink(origin:string,selection:{room:Room},ha:boolean){
+ const url=new URL('/',origin);if(url.protocol!=='https:'||url.username||url.password)throw Error('invalid_forum_origin');
+ url.searchParams.set('tab','forum');url.searchParams.set('forumAction','compose');url.searchParams.set('forumRoom',selection.room);
+ return (ha?'Shiga asusunka domin rubuta sabon batu a Forum. Za ka duba saƙonka da duk wani kuɗin da ake buƙata kafin ka aika shi. Ba a wallafa komai daga wannan saƙon ba.':'Open the signed-in Forum composer. Review your own topic and any applicable fee before submitting it for moderation. Nothing has been posted by this message.')+'\n'+url.href;
+}
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 // Public headlines can still contain inadvertently published personal details.
 // Never copy phone numbers, email addresses, links, or long digit sequences.

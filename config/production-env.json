@@ -1621,6 +1621,13 @@
       "classification": "secret",
       "requiredIn": [],
       "description": "Optional feature configuration consumed by services/worker/src/main.ts; absence must use that feature's explicit unavailable/default behavior."
+    },
+    {
+      "name": "MASANAWA_CITIZENVOICE_WHATSAPP_PARTICIPATION_CHANNELS",
+      "owner": "worker/whatsapp",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Default-off authenticated Forum composer navigation for separately qualified civic service channels; no chatbot publication."
     }
   ]
 }
