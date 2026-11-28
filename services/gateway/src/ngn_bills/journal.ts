@@ -1,6 +1,6 @@
 import type {Pool} from '@masanawa/postgres';
 import {createNgnSpending,withTransaction} from '@masanawa/postgres';
-import type {Actor,BillOrder,BillPorts} from './service.js';
+import type {BillOrder,BillPorts} from './service.js';
 const columns='operation_id,kind,biller_code,item_code,customer_id,amount_kobo,requires_token,state,provider_ref,recharge_token';
 function project(r:Record<string,unknown>):BillOrder{
  return {operationId:String(r.operation_id),kind:r.kind as BillOrder['kind'],billerCode:String(r.biller_code),itemCode:String(r.item_code),
