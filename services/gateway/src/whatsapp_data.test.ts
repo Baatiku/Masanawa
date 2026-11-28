@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import {createHash} from 'node:crypto';
 import {describe,expect,it,vi} from 'vitest';
 import {registerWhatsAppDataRoutes} from './whatsapp_data.js';
 
@@ -22,6 +23,40 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
         idempotencyKey:'wa_abc123456789012345',reviewedCostKobo:100000}});
       expect(buy.statusCode).toBe(403);
       expect(pay).not.toHaveBeenCalled();expect(approved).not.toHaveBeenCalled();expect(liveItems).not.toHaveBeenCalled();
+    }finally{await app.close();}
+  });
+  it('recovers only the exact account-scoped canonical intent and never dispatches a replacement payment',async()=>{
+    const threadId='6c7eb432-2250-4d76-8ae4-17a41bbc92ca',key='wa_approved_1234567890123456';
+    const actor={tenantId:'tenant_1',userId:'user_1'};
+    const operationId='ngndata_'+createHash('sha256').update(JSON.stringify([actor.tenantId,actor.userId,key])).digest('hex').slice(0,48);
+    const canonical={operationId,userId:actor.userId,bundleId:'MTN:DATA',version:'v1',phone:'+2348012345678',
+      amountNgn:'100.00',costKobo:10000,state:'delivered' as const};
+    let record={operation_id:null as string|null,reviewed_cost_kobo:10000,bundle_id:'MTN:DATA',version:'v1',recipient_phone:'08012345678'};
+    const pay=vi.fn(),read=vi.fn(async()=>canonical);
+    const query=vi.fn(async(sql:string)=>{
+      if(sql.includes('SELECT t.thread_id FROM security.whatsapp_account_links'))return {rows:[{thread_id:threadId}]};
+      if(sql.includes('SELECT operation_id,reviewed_cost_kobo'))return {rows:[record]};
+      return {rows:[]};
+    });
+    const app=Fastify();
+    try{
+      registerWhatsAppDataRoutes(app,{pool:{query} as never,authorize:async()=>actor,beforeWrite:async()=>undefined,
+        catalogue:{authorize:async()=>actor,approved:async()=>[],liveItems:async()=>[]},
+        purchases:{authorize:async()=>actor,service:{read,pay} as never}});
+      const url='/v1/whatsapp/link/data/status?threadId='+threadId+'&idempotencyKey='+key;
+      const recovered=await app.inject({method:'GET',url});
+      expect(recovered.statusCode).toBe(200);
+      expect(recovered.json()).toMatchObject({operationId,state:'delivered',costKobo:10000});
+      expect(read).toHaveBeenCalledWith(actor,operationId);
+      const receipts=query.mock.calls.filter(c=>c[0].includes('INSERT INTO security.whatsapp_messages')).length;
+      for(const mismatch of [{operation_id:'ngndata_wrong'},{reviewed_cost_kobo:12000},{version:'v2'},{recipient_phone:'08098765432'},{bundle_id:'GLO:DATA'}]){
+        record={operation_id:null,reviewed_cost_kobo:10000,bundle_id:'MTN:DATA',version:'v1',recipient_phone:'08012345678',...mismatch};
+        const refused=await app.inject({method:'GET',url});
+        expect(refused.statusCode).toBe(409);
+        expect(refused.json()).toMatchObject({error:'purchase_conflict'});
+      }
+      expect(query.mock.calls.filter(c=>c[0].includes('INSERT INTO security.whatsapp_messages'))).toHaveLength(receipts);
+      expect(pay).not.toHaveBeenCalled();
     }finally{await app.close();}
   });
   it('debits only after signed-in approval and does not resend the same provider purchase on retry',async()=>{
