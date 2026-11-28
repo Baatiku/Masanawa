@@ -88,7 +88,7 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
       expect((await cancel()).json()).toEqual({state:'cancelled',operationId:null,idempotencyKey});
       const status=await app.inject({method:'GET',url:'/v1/whatsapp/link/data/status?threadId='+threadId+'&idempotencyKey='+idempotencyKey});
       expect(status.json()).toMatchObject({state:'cancelled',operationId:null,costKobo:10000});
-      expect(query.mock.calls.some(([sql,params])=>sql.includes('pg_advisory_xact_lock')&&params[0]==='ngn-spend:'+a.tenantId+':'+operationId)).toBe(true);
+      expect(query.mock.calls.some(([sql,params])=>sql.includes('pg_advisory_xact_lock')&&params?.[0]==='ngn-spend:'+a.tenantId+':'+operationId)).toBe(true);
       expect(query.mock.calls.filter(([sql])=>sql.includes('INSERT INTO gb_wallet.ngn_data_cancelled_intents'))).toHaveLength(1);
       expect(pay).not.toHaveBeenCalled();
     }finally{await app.close();}
