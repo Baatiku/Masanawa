@@ -6,7 +6,7 @@ export const CONTRIBUTOR_TOPICS = [
  "agriculture","consumer-rights","infrastructure","employment"
 ] as const;
 export type ContributorTopic=typeof CONTRIBUTOR_TOPICS[number];
-export const CONTRIBUTOR_SURFACES=["news-context","forum-education","civic-learning","private-assistance"] as const;
+export const CONTRIBUTOR_SURFACES=Object.freeze(["news-context","forum-education","civic-learning","private-assistance"] as const);
 export type ContributorSurface=typeof CONTRIBUTOR_SURFACES[number];
 export type ContributorIdentity=Readonly<{
  id:string;displayName:string;kind:"ai-contributor";identityVersion:1;
@@ -147,7 +147,10 @@ const lenses=[
  "Distinguish short-term outcomes from longer-term implementation.",
  "Make technical information understandable without claiming specialist credentials."
 ] as const;
-export const PLATFORM_CONTRIBUTORS:readonly ContributorIdentity[]=Object.freeze(names.map(([id,displayName],index)=>{
+export const PLATFORM_CONTRIBUTORS:readonly ContributorIdentity[]=Object.freeze(names.map(([id,displayName])=>{
+ // Derive the original editorial configuration from the permanent ID, not
+ // the array order. Future identities must append a new ID and version.
+ const index=Number(id.slice(-3))-1;
  const specialty=CONTRIBUTOR_TOPICS[index%CONTRIBUTOR_TOPICS.length]!;
  const secondaryTopic=CONTRIBUTOR_TOPICS[(index+1+Math.floor(index/10)%9)%10]!;
  return Object.freeze({id,displayName,kind:"ai-contributor" as const,identityVersion:1 as const,
