@@ -77,7 +77,7 @@ export function createAiEditorialRepository(pool:Pool){
    let state=failed?"failed":body?"drafted":"abstained";
    if(!policy.rows.length)state="discarded";
    if(state==="drafted"||state==="abstained"){
-    const r=await client.query(`UPDATE feed.ai_editorial_assessments e SET state=$5,contributor_id=$6,identity_version=$7,body=$8,revision=revision+1,updated_at=clock_timestamp()
+    const r=await client.query(`UPDATE feed.ai_editorial_assessments e SET state=$5,contributor_id=$6,identity_version=$7,body=$8,revision=e.revision+1,updated_at=clock_timestamp()
      FROM feed.news_articles a JOIN feed.posts p ON p.tenant_id=a.tenant_id AND p.id=a.post_id
      JOIN feed.news_publishers pub ON pub.tenant_id=a.tenant_id AND pub.publisher_id=a.publisher_id
      WHERE e.tenant_id=$1 AND e.post_id=$2::uuid AND e.content_hash=$3 AND e.revision=$4 AND e.state='pending'
@@ -103,7 +103,9 @@ export function createAiEditorialRepository(pool:Pool){
  async queue(tenant:string){
   const r=await pool.query(`SELECT e.post_id::text AS "postId",e.content_hash AS "contentHash",e.state,e.revision,e.body,
    e.contributor_id AS "contributorId",e.source_url AS "sourceUrl",a.headline,a.summary,a.category,
-   e.updated_at AS "updatedAt" FROM feed.ai_editorial_assessments e ${joins}
+   e.updated_at AS "updatedAt",g.state AS "generationState"
+   FROM feed.ai_editorial_assessments e ${joins}
+   LEFT JOIN feed.ai_editorial_generation_attempts g ON g.tenant_id=e.tenant_id AND g.post_id=e.post_id AND g.content_hash=e.content_hash
    WHERE e.tenant_id=$1 AND ${eligible} ORDER BY CASE e.state WHEN 'pending' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,e.created_at DESC LIMIT 80`,[tenant]);
   return r.rows;
  },
@@ -111,8 +113,12 @@ export function createAiEditorialRepository(pool:Pool){
   if(!uuid.test(v.postId)||!hash.test(v.contentHash)||!Number.isSafeInteger(v.revision)||v.revision<1||
     !["draft","abstain","publish","withdraw"].includes(v.action)||typeof v.reason!=="string"||v.reason.trim().length<5||v.reason.length>500)throw new AiEditorialConflict();
   const identity=v.action==="draft"&&v.contributorId?platformContributorById(v.contributorId):null;
-  if(v.action==="draft"&&(!identity||typeof v.body!=="string"||v.body.trim().length<10||v.body.length>1200))throw new AiEditorialConflict();
+  if(v.action==="draft"&&(!identity||typeof v.body!=="string"||v.body.trim().length<10||v.body.length>1200||/[<>]/.test(v.body)||/https?:\/\//i.test(v.body)))throw new AiEditorialConflict();
   return withTransaction(pool,async client=>{
+   if(v.action!=="withdraw"){
+    const p=await client.query("SELECT enabled FROM feed.ai_editorial_policy WHERE tenant_id=$1 AND enabled FOR SHARE",[tenant]);
+    if(!p.rows.length)throw new AiEditorialConflict();
+   }
    const current=await client.query(`SELECT e.state,e.body,e.contributor_id FROM feed.ai_editorial_assessments e ${joins}
     WHERE e.tenant_id=$1 AND e.post_id=$2::uuid AND e.content_hash=$3 AND e.revision=$4
     AND ${eligible} FOR UPDATE OF e`,[tenant,v.postId,v.contentHash,v.revision]);
@@ -120,10 +126,6 @@ export function createAiEditorialRepository(pool:Pool){
    const row=v.action==="withdraw"?(await client.query(`SELECT state FROM feed.ai_editorial_assessments
     WHERE tenant_id=$1 AND post_id=$2::uuid AND content_hash=$3 AND revision=$4 FOR UPDATE`,[tenant,v.postId,v.contentHash,v.revision])).rows[0]:current.rows[0];
    if(!row)throw new AiEditorialConflict();
-   if(v.action!=="withdraw"){
-    const p=await client.query("SELECT enabled FROM feed.ai_editorial_policy WHERE tenant_id=$1 AND enabled FOR SHARE",[tenant]);
-    if(!p.rows.length)throw new AiEditorialConflict();
-   }
    const allowed=v.action==="draft"?["draft"]:v.action==="abstain"?["pending","draft"]:v.action==="publish"?["draft"]:["published","draft"];
    if(!allowed.includes(row.state)||v.action==="draft"&&row.contributor_id!==identity?.id)throw new AiEditorialConflict();
    const next={draft:"draft",abstain:"abstained",publish:"published",withdraw:"withdrawn"}[v.action];
@@ -148,7 +150,7 @@ export function createAiEditorialRepository(pool:Pool){
   const row=r.rows[0];if(!row)return null;
   const i=platformContributorById(String(row.contributorId));
   if(!i||i.identityVersion!==row.identityVersion)return null;
-  return {kind:"ai-editorial-context",contributor:publicContributorIdentity(i),body:String(row.body),sourceUrl:String(row.sourceUrl),publishedAt:row.publishedAt};
+  return {kind:"ai-editorial-context",reviewed:true,contributor:publicContributorIdentity(i),body:String(row.body),sourceUrl:String(row.sourceUrl),publishedAt:row.publishedAt};
  }
  };
 }
