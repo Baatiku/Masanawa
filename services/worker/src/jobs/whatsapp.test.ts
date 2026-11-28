@@ -434,3 +434,16 @@ it('leases each candidate immediately before processing and marks interrupted se
  const stale=mock.calls.find(c=>c.sql.includes('WITH interrupted AS'));
  expect(stale?.sql).toContain("delivery_state='uncertain'");expect(stale?.sql).toContain('m.provider_message_id IS NULL');
 });
+
+it('resumes the exact earlier state task instead of the most recent one',async()=>{
+ const channelId='12345678-1234-1234-1234-123456789abc';
+ const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+ const provider=vi.fn(async()=>Response.json({items:[]}));
+ const mock=setup({channel_id:channelId,body:'Resume task news:lagos'}, {env,fetch:provider as unknown as typeof fetch,
+  taskHistory:[{service_task:{kind:'news',state:'kano'}},{service_task:{kind:'news',state:'lagos'}}]});
+ await mock.worker.runOnce();
+ expect(provider).toHaveBeenCalledWith('https://example.com/api/news?state=lagos',expect.anything());
+ const absent=setup({channel_id:channelId,body:'Resume task news:plateau'}, {env,fetch:provider as unknown as typeof fetch,taskHistory:[{service_task:{kind:'news',state:'lagos'}}]});
+ await absent.worker.runOnce();expect(provider).toHaveBeenCalledOnce();
+ expect(absent.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'))?.parameters[3]).toContain('could not find');
+});

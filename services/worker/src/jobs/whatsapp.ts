@@ -9,7 +9,7 @@ import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
 import {forumReplyCommand,canSubmitForumReply,submitForumReply} from './citizenvoice_forum_reply.js';
 import {matchesPublicNarration,publicNarrationScript} from './citizenvoice_narration.js';
 import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
-import {recentServiceTasks,serviceTaskCommand,taskCheckpoint,type ServiceTask} from './citizenvoice_tasks.js';
+import {recentServiceTasks,serviceTaskCommand,serviceTaskKey,selectServiceTask,taskCheckpoint,type ServiceTask} from './citizenvoice_tasks.js';
 import {canReadForum,forumSelector,getForum,forumParticipationSelector,canOpenForumComposer,forumComposerLink} from './citizenvoice_forum.js';
 import {canHandoffWallet,walletAction,walletHandoff,walletTaskLabel} from './citizenvoice_wallet.js';
 import {changeDigest,digestAllowed,digestChannels,digestCommand,listDigests,queueDailyDigests,verifyDigest} from './citizenvoice_digest.js';
@@ -381,7 +381,8 @@ export function createWhatsAppWorker(input:Input){
         await enqueueReply(row,skills.some(s=>s.id==='receipts')?(ha?'Shiga asusunka domin duba ainihin cinikin da ka fara. Kada ka sake biyan kuɗi kafin ka tabbatar da matsayin cinikin farko. ':'Open your signed-in account to recover the original purchase. Do not start a replacement until its status is known. ')+publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)+'/whatsapp/link':(ha?'Ba a kunna duba cinikin data a wannan lamba ba.':'Data purchase recovery is not enabled on this number.'),'authoritative_text');return;
       }
       const taskCommand=serviceTaskCommand(body);
-      if(taskCommand&&(canReadNews||canReadCivic||canReadPublicForum||canWallet||canBills||canRecoverData)){
+      if(taskCommand){
+        if(!(canReadNews||canReadCivic||canReadPublicForum||canWallet||canBills||canRecoverData)){await enqueueReply(row,ha?'Babu aikin da aka ba da izinin ci gaba da shi a wannan lamba.':'No resumable services are enabled on this number.','authoritative_text');return;}
         if(!row.remember_context){await enqueueReply(row,ha?'Ba a kunna tarihin tattaunawa ba. Faɗi abin da kake so mu tattauna yanzu.':'Conversation memory is disabled. Tell me which service you need now.','authoritative_text');return;}
         const history=await input.pool.query(`SELECT m.body,source.body AS source_body,m.service_task FROM security.whatsapp_messages m
           JOIN security.whatsapp_messages source ON source.message_id=m.reply_to_message_id
@@ -394,14 +395,15 @@ export function createWhatsAppWorker(input:Input){
           ORDER BY m.created_at DESC,m.message_id DESC LIMIT 40`,[row.tenant_id,row.thread_id,row.channel_id,row.inbound_created_at]);
         const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic,forum:canReadPublicForum,wallet:canWallet,bills:canBills,data:canRecoverData});
         if(taskCommand==='list'){
-          const lines=tasks.map(task=>task.kind==='news'?(ha?'• Labarai: ':'• News: ')+(task.state?.toUpperCase()??'Nigeria')+(ha?' — Labaran ':' — News ')+(task.state??'Nigeria'):
+          const lines=tasks.map(task=>(task.kind==='news'?(ha?'• Labarai: ':'• News: ')+(task.state?.toUpperCase()??'Nigeria')+(ha?' — Labaran ':' — News ')+(task.state??'Nigeria'):
             task.kind==='wallet'?'• '+walletTaskLabel(task.action,ha):
             task.kind==='data'?(ha?'• Sayen data — ci gaba da sayen data':'• Data recovery — resume data purchase'):
             task.kind==='forum'?(ha?'• Forum: ':'• Forum: ')+(task.selector.kind==='rooms'?'Forum rooms':'Forum '+task.selector.room):
-            (ha?'• Jagora: ':'• Civic guidance: ')+(task.selector.article?'guide '+task.selector.article:'guidance '+task.selector.room)+(task.selector.state?' ('+task.selector.state+')':''));
+            (ha?'• Jagora: ':'• Civic guidance: ')+(task.selector.article?'guide '+task.selector.article:'guidance '+task.selector.room)+(task.selector.state?' ('+task.selector.state+')':''))+'\n  '+(ha?'Ci gaba da aiki ':'Resume task ')+serviceTaskKey(task));
           await enqueueReply(row,lines.length?(ha?'Ayyukan da ka duba kwanan nan:\n':'Recently viewed services:\n')+lines.join('\n'):(ha?'Babu aikin da za a ci gaba da shi a cikin tarihin da aka adana.':'No recently viewed resumable services.'),'authoritative_text');return;
         }
-        const task=tasks.find(t=>t.kind===taskCommand);
+        const task=selectServiceTask(tasks,taskCommand);
+        if(task?.kind==='data'&&canRecoverData){await enqueueReply(row,(ha?'Shiga asusunka domin duba matsayin cinikin da ka fara. Kada ka sake biyan kuɗi kafin ka tabbatar da matsayinsa. ':'Open your signed-in account to recover the original purchase. Do not pay again until its status is known. ')+publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)+'/whatsapp/link','authoritative_text',task);return;}
         if(task?.kind==='wallet'&&canHandoffWallet(serviceContext,input.env,task.action)){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.action,ha),'authoritative_text',task);return;}
         if(task?.kind==='news'){await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.state,call,ha),'authoritative_text',task);return;}
         if(task?.kind==='forum'){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call,ha),'authoritative_text',task);return;}

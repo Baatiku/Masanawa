@@ -7,10 +7,12 @@ import type {WalletAction} from './citizenvoice_wallet.js';
 export type ServiceTask={kind:'wallet';action:WalletAction}|{kind:'data'}|{kind:'news';state?:string}|{kind:'civic';selector:CivicSelector}|{kind:'forum';selector:ForumSelector};
 type HistoryRow={body?:unknown;source_body?:unknown;service_task?:unknown};
 type Scopes={news:boolean;civic:boolean;forum?:boolean;wallet?:boolean;bills?:boolean;data?:boolean};
-export type TaskCommand='list'|'news'|'civic'|'forum'|'wallet';
+export type TaskCommand='list'|'news'|'civic'|'forum'|'wallet'|{key:string};
 export function serviceTaskCommand(text:string):TaskCommand|null{
  const s=text.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
  if(/^(?:my tasks|recent services|recent tasks|continue a task|ayyukana)$/.test(s))return 'list';
+ const selection=s.match(/^(?:resume task|continue task|ci gaba da aiki) ([a-z0-9:-]{1,160})$/);
+ if(selection)return {key:selection[1]!};
  if(/^(?:resume news|continue news|continue my news|resume headlines|ci gaba da labarai)$/.test(s))return 'news';
  if(/^(?:resume guide|continue guide|resume civic guidance|continue civic guidance|ci gaba da bayani)$/.test(s))return 'civic';
  if(/^(?:resume forum|continue forum|continue forum updates|ci gaba da forum)$/.test(s))return 'forum';
@@ -49,7 +51,18 @@ export function taskCheckpoint(task:ServiceTask|undefined,text:string):ServiceTa
  if(checked.kind==='forum'&&!text.startsWith('Citizenvoice Forum · '))return null;
  return checked;
 }
-const identity=(t:ServiceTask)=>JSON.stringify(t);
+/** Stable, public-only selector keys, not database IDs or mutable slot numbers. */
+export function serviceTaskKey(t:ServiceTask):string{
+ if(t.kind==='news')return 'news:'+(t.state??'national');
+ if(t.kind==='wallet')return 'wallet:'+t.action;
+ if(t.kind==='data')return 'data';
+ if(t.kind==='forum')return 'forum:'+(t.selector.kind==='rooms'?'rooms':'topics:'+t.selector.room);
+ return 'civic:'+(t.selector.article?'article:'+t.selector.article:'room:'+t.selector.room)+':'+(t.selector.state??'national');
+}
+export function selectServiceTask(tasks:readonly ServiceTask[],command:TaskCommand):ServiceTask|undefined{
+ return typeof command==='object'?tasks.find(t=>serviceTaskKey(t)===command.key):tasks.find(t=>t.kind===command);
+}
+const identity=serviceTaskKey;
 const permitted=(t:ServiceTask,s:Scopes)=>t.kind==='wallet'?(t.action==='airtime'||t.action==='utility'?s.bills:s.wallet):s[t.kind];
 /** Only derive read-only selectors from previously delivered assistant results
  * and the corresponding inbound question. Never replay financial actions. */
