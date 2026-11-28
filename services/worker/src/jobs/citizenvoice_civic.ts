@@ -1,10 +1,9 @@
-import {isCitizenvoicePilot,requestedNewsState} from './citizenvoice_whatsapp.js';
+import {availableCitizenvoiceSkills,isCitizenvoicePilot,requestedNewsState} from './citizenvoice_whatsapp.js';
 type Context=Parameters<typeof isCitizenvoicePilot>[0];
 type Env=Parameters<typeof isCitizenvoicePilot>[1];
 type Selector={room?:string;article?:string;state?:string};
 export function canReadCivicGuidance(ctx:Context,env:Env):boolean{
- return isCitizenvoicePilot(ctx,env)&&ctx.roleLevel>=1&&ctx.permissions.includes('faq')&&
-  (env.MASANAWA_CITIZENVOICE_WHATSAPP_CIVIC_CHANNELS??'').split(',').map(x=>x.trim()).includes(ctx.channelId);
+ return availableCitizenvoiceSkills(ctx,env).some(skill=>skill.id==='civic');
 }
 /** Only fixed topic selectors leave the worker. Never forward a customer's message or identity. */
 export function civicGuidanceSelector(message:string):Selector|null{
