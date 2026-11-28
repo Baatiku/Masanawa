@@ -1,3 +1,9 @@
+# Citizenvoice Android 1.3.8 — offline release candidate
+
+Version code 20, same application ID and owner signing certificate. Do not merge this release trigger before native offline Home PR #769 has merged and the coordinated web/offline changes have been verified. Existing signing checks and artifact retention remain unchanged.
+
+The candidate must preserve the previously downloaded news feed, accept new public FCM data into the native archive without reopening the app, suppress repeats after swiping notifications or marking them read, and show searchable saved news when the WebView cannot start. Test with exhausted cellular data, airplane mode, cold start, repeated refresh failure, successful reconnect, and a new notification while the app is backgrounded. A carrier-restricted FCM connection is not guaranteed free connectivity. Verify exact build SHA, APK signature and version before distributing. No Play submission is automatic. No payment or private-chat operation is authorized by the native public cache.
+
 # Masanawa Android: Kotlin shell release and owner handoff
 
 **Owner decision, 20 November 2026:** The Kotlin WebView shell is now the
