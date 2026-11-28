@@ -125,7 +125,7 @@ export function createAiEditorialRepository(pool:Pool){
     const p=await client.query("SELECT enabled FROM feed.ai_editorial_policy WHERE tenant_id=$1 AND enabled FOR SHARE",[tenant]);
     if(!p.rows.length)throw new AiEditorialConflict();
    }
-   const current=await client.query(`SELECT e.state,e.body,e.contributor_id FROM feed.ai_editorial_assessments e ${joins}
+   const current=await client.query(`SELECT e.state,e.body,e.contributor_id,(${draftEligible}) AS "draftEligible" FROM feed.ai_editorial_assessments e ${joins}
     WHERE e.tenant_id=$1 AND e.post_id=$2::uuid AND e.content_hash=$3 AND e.revision=$4
     AND ${eligible} FOR UPDATE OF e`,[tenant,v.postId,v.contentHash,v.revision]);
    // Withdrawal is still available even if the source is now suspended or revised.
@@ -133,7 +133,7 @@ export function createAiEditorialRepository(pool:Pool){
     WHERE tenant_id=$1 AND post_id=$2::uuid AND content_hash=$3 AND revision=$4 FOR UPDATE`,[tenant,v.postId,v.contentHash,v.revision])).rows[0]:current.rows[0];
    if(!row)throw new AiEditorialConflict();
    const allowed=v.action==="draft"?["draft"]:v.action==="abstain"?["pending","draft"]:v.action==="publish"?["draft"]:["published","draft"];
-   if(!allowed.includes(row.state)||v.action==="draft"&&row.contributor_id!==identity?.id)throw new AiEditorialConflict();
+   if(!allowed.includes(row.state)||v.action==="draft"&&row.contributor_id!==identity?.id||(v.action==="draft"||v.action==="publish")&&row.draftEligible!==true)throw new AiEditorialConflict();
    const next={draft:"draft",abstain:"abstained",publish:"published",withdraw:"withdrawn"}[v.action];
    const r=await client.query(`UPDATE feed.ai_editorial_assessments SET state=$5,revision=revision+1,updated_at=clock_timestamp(),
     contributor_id=CASE WHEN $5='draft' THEN $6 ELSE contributor_id END,
@@ -152,7 +152,7 @@ export function createAiEditorialRepository(pool:Pool){
   if(!uuid.test(postId))return null;
   const r=await pool.query(`SELECT e.body,e.source_url AS "sourceUrl",e.contributor_id AS "contributorId",e.identity_version AS "identityVersion",e.published_at AS "publishedAt"
    FROM feed.ai_editorial_assessments e ${joins} JOIN feed.ai_editorial_policy policy ON policy.tenant_id=e.tenant_id AND policy.enabled
-   WHERE e.tenant_id=$1 AND e.post_id=$2::uuid AND e.state='published' AND ${eligible} LIMIT 1`,[tenant,postId]);
+   WHERE e.tenant_id=$1 AND e.post_id=$2::uuid AND e.state='published' AND ${eligible} AND ${draftEligible} LIMIT 1`,[tenant,postId]);
   const row=r.rows[0];if(!row)return null;
   const i=platformContributorById(String(row.contributorId));
   if(!i||i.identityVersion!==row.identityVersion)return null;
