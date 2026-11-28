@@ -6,6 +6,7 @@ import {whatsappIdentityInstructions} from './whatsapp_identity.js';
 import {encryptLinkedSecret} from './whatsapp_linked.js';
 import {formatWhatsAppTranscript,generateLiveReply,LiveProviderError,withGeminiKeyPool} from './whatsapp_live.js';
 import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
+import {forumReplyCommand,canSubmitForumReply,submitForumReply} from './citizenvoice_forum_reply.js';
 import {matchesPublicNarration,publicNarrationScript} from './citizenvoice_narration.js';
 import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
 import {recentServiceTasks,serviceTaskCommand} from './citizenvoice_tasks.js';
@@ -341,6 +342,17 @@ export function createWhatsAppWorker(input:Input){
           await enqueueReply(row,ha?'An karɓi buƙatarka ta samun '+(subscription.kind==='news'?'labarai':'bayanan Forum')+' na '+subscription.scope.toUpperCase()+' kullum. Daga gobe za a aika tsakanin ƙarfe tara da goma na safe, idan akwai sabbin bayanai da haɗin intanet. Rubuta dakatar da '+(subscription.kind==='news'?'labarai':'forum')+' domin dakatarwa.':'Daily '+subscription.kind+' updates requested for '+subscription.scope.toUpperCase()+'. Delivery is scheduled for 9 AM–10 AM Nigeria time from tomorrow, when verified content and the connection are available. Reply unsubscribe '+subscription.kind+' or unsubscribe all to stop.','authoritative_text');return;
         }
       }
+      if(/^(?:reply in|forum reply|rubuta sa[ƙk]o a)\b/i.test(body.trim())){
+        const contribution=row.message_kind==='text'?forumReplyCommand(body):null;
+        if(!contribution||!canSubmitForumReply(serviceContext,input.env)){
+          await enqueueReply(row,ha?'Rubuta ainihin saƙonka da sunan ɗakin Forum. Ana buƙatar izini na musamman daga asusunka.':'A direct civic reply requires your explicit written message, a supported room and a qualified channel. Use “Reply in CAC: your message”.','authoritative_text');return;
+        }
+        const state=await submitForumReply(input.pool,digestSubject(row),contribution);
+        if(state){
+          await enqueueReply(row,ha?(state==='pending'?'An miƙa saƙonka domin dubawa. Ba a wallafa shi ba tukuna.':'Matsayin saƙonka na asali: '+state+'.'):(state==='pending'?'Your original message was submitted for moderation. It is not published yet.':'Original message status: '+state+'.'),'authoritative_text');return;
+        }
+        await enqueueReply(row,(ha?'Ana buƙatar izinin aika saƙo guda ɗaya. Shiga asusunka, ka ba da izini sannan ka sake rubuta saƙonka: ':'Authorize one civic reply in your signed-in account, then send a new explicit reply command: ')+publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)+'/whatsapp/link','authoritative_text');return;
+      }
       const wallet=walletAction(body);
       if(wallet&&!canHandoffWallet(serviceContext,input.env,wallet)){await enqueueReply(row,ha?'Ba a kunna wannan aikin a wannan lambar WhatsApp ba.':'That wallet service is not enabled on this number.','authoritative_text');return;}
       if(wallet&&canHandoffWallet(serviceContext,input.env,wallet)){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),wallet,ha),'authoritative_text');return;}
@@ -389,7 +401,7 @@ export function createWhatsAppWorker(input:Input){
         if(hasDeliveredNewsContext(previous.rows[0]?.body))intent='news';
       }
       if(intent==='menu'&&skills.some(s=>s.id==='help')){
-        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',forum_compose:'Rubuta sabon batu a Forum (create topic in CAC)',bills:'Sayen katin waya da biyan kuɗin wuta',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
+        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',forum_compose:'Rubuta sabon batu a Forum (create topic in CAC)',forum_reply:'Aika saƙonka guda ɗaya domin dubawa bayan izini (reply in CAC: saƙonka)',bills:'Sayen katin waya da biyan kuɗin wuta',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
           (row.remember_context&&(canReadNews||canReadCivic||canReadPublicForum)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+

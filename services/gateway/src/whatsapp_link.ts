@@ -80,13 +80,14 @@ export function registerWhatsAppLinkRoutes(app:FastifyInstance,ports:WhatsAppLin
     r.header('Cache-Control','private, no-store');
     try{const a=await actor(q.headers.authorization,true);const {threadId}=q.body as {threadId:string};
       if(!id.test(threadId))return r.code(422).send({error:'invalid_thread'});
-      const grant=await ports.pool.query(`INSERT INTO security.whatsapp_access_grants(tenant_id,thread_id,user_id,scope,expires_at)
-        SELECT l.tenant_id,l.thread_id,l.user_id,'forum.reply',clock_timestamp()+interval '10 minutes'
+      const grant=await ports.pool.query(`WITH eligible AS MATERIALIZED (SELECT l.tenant_id,l.thread_id,l.user_id
         FROM security.whatsapp_account_links l JOIN security.whatsapp_threads t USING(tenant_id,thread_id)
         JOIN security.whatsapp_channels c USING(tenant_id,channel_id) JOIN security.whatsapp_assistants s USING(tenant_id,channel_id)
         WHERE l.tenant_id=$1 AND l.thread_id=$2 AND l.user_id=$3 AND l.revoked_at IS NULL AND c.channel_id=ANY($4::uuid[])
         AND c.enabled AND c.state='connected' AND t.mode='ai' AND s.reply_mode='always' AND s.number_purpose='service' AND s.role_level>=5
-        AND s.permissions ? 'faq' AND s.permissions ? 'advanced_actions'
+        AND s.permissions ? 'faq' AND s.permissions ? 'advanced_actions' FOR UPDATE OF l)
+        INSERT INTO security.whatsapp_access_grants(tenant_id,thread_id,user_id,scope,expires_at)
+        SELECT tenant_id,thread_id,user_id,'forum.reply',clock_timestamp()+interval '10 minutes' FROM eligible
         ON CONFLICT(tenant_id,thread_id,scope) DO UPDATE SET user_id=EXCLUDED.user_id,expires_at=EXCLUDED.expires_at,granted_at=clock_timestamp()
         RETURNING expires_at AS "expiresAt"`,[a.tenantId,threadId,a.userId,ports.forumReplyChannels??[]]);
       if(!grant.rows.length)return r.code(403).send({error:'forum_reply_unavailable'});

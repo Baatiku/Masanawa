@@ -5,7 +5,7 @@
  */
 type Context={channelId:string;numberPurpose:string;roleLevel:number;permissions:readonly string[]};
 type Env=Readonly<Record<string,string|undefined>>;
-type Skill={id:string;label:string;level:number;permissions:readonly string[];mode:'chat'|'authenticated_web';scopes?:readonly ('CIVIC'|'FORUM'|'WALLET'|'DIGEST'|'BILLS'|'PARTICIPATION')[]};
+type Skill={id:string;label:string;level:number;permissions:readonly string[];mode:'chat'|'authenticated_web';scopes?:readonly ('CIVIC'|'FORUM'|'WALLET'|'DIGEST'|'BILLS'|'PARTICIPATION'|'FORUM_REPLY')[]};
 export const citizenvoiceSkills:readonly Skill[]=[
  {id:'help',label:'Service directory and guidance',level:1,permissions:['faq'],mode:'chat'},
  {id:'link',label:'Secure account linking',level:3,permissions:['account_link'],mode:'authenticated_web'},
@@ -17,6 +17,7 @@ export const citizenvoiceSkills:readonly Skill[]=[
  {id:'civic',label:'Civic rights and agency service guides (guide rights)',level:1,permissions:['faq'],mode:'chat',scopes:['CIVIC']},
  {id:'forum',label:'Read published civic Forum topics (forum rooms)',level:1,permissions:['faq'],mode:'chat',scopes:['FORUM']},
  {id:'forum_compose',label:'Create a civic Forum topic in the signed-in app (create topic in CAC)',level:1,permissions:['faq'],mode:'authenticated_web',scopes:['FORUM','PARTICIPATION']},
+ {id:'forum_reply',label:'Submit one user-written civic room reply after signed-in permission (reply in CAC: your message)',level:5,permissions:['faq','advanced_actions'],mode:'chat',scopes:['FORUM','PARTICIPATION','FORUM_REPLY']},
  {id:'bills',label:'Airtime and utility checkout',level:5,permissions:['advanced_actions'],mode:'authenticated_web',scopes:['WALLET','BILLS']},
  {id:'wallet',label:'Send money, request money and wallet activity',level:5,permissions:['advanced_actions'],mode:'authenticated_web',scopes:['WALLET']},
  {id:'news_digest',label:'Daily news opt-in (subscribe news Kano)',level:1,permissions:['faq'],mode:'chat',scopes:['DIGEST']},
@@ -33,7 +34,7 @@ export function citizenvoiceCapabilityInstructions(ctx:Context,env:Env):string{
  const skills=availableCitizenvoiceSkills(ctx,env);
  if(!skills.length)return '';
  return 'Citizenvoice is a Nigerian citizen-information and digital-services platform. Available capabilities on this number: '+skills.map(s=>s.label+' ('+s.mode+')').join('; ')+'. '+
-  'Only claim capabilities listed here. No direct wallet debits, external bank transfers, direct Forum publication, political assessments or official impersonation are available through this pilot. Airtime and utility checkout, if listed, require the qualified signed-in wallet and explicit review. If wallet navigation is listed, use only the authenticated wallet; never claim a chat message authorized a transfer. If daily opt-in is listed, require the explicit subscribe command; never promise delivery or consent inferred from conversation. '+
+  'Only claim capabilities listed here. A listed Forum reply capability is only a user-written, explicit text command with a single-use signed-in authorization; it enters moderation, not immediate publication. Never draft or submit on the user's behalf without that explicit command. No direct wallet debits, external bank transfers, automatic Forum publication, political assessments or official impersonation are available through this pilot. Airtime and utility checkout, if listed, require the qualified signed-in wallet and explicit review. If wallet navigation is listed, use only the authenticated wallet; never claim a chat message authorized a transfer. If daily opt-in is listed, require the explicit subscribe command; never promise delivery or consent inferred from conversation. '+
   'Explain the difference between chat guidance and a secure signed-in operation. Do not invent source material, current prices, fees, balances or completed actions. '+
   'Follow the current request, use prior context only as context, ask one necessary question at a time, and avoid repetitive greetings or sign-offs. Match the sender’s language; use natural English or standard Hausa and preserve code-switching.';
 }

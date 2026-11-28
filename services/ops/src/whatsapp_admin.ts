@@ -131,7 +131,7 @@ export function createWhatsAppAdmin(input:Input){
       const channels=rows.rows.map(row=>{
         const id=String(row.channelId),pilot=row.numberPurpose==='service'&&includes('PILOT',id);
         return {...row,serviceScopes:{pilot,civic:pilot&&includes('CIVIC',id),forum:pilot&&includes('FORUM',id),
-          wallet:pilot&&includes('WALLET',id),bills:pilot&&includes('WALLET',id)&&includes('BILLS',id),participation:pilot&&includes('FORUM',id)&&includes('PARTICIPATION',id),digests:pilot&&includes('DIGEST',id)}};
+          wallet:pilot&&includes('WALLET',id),bills:pilot&&includes('WALLET',id)&&includes('BILLS',id),participation:pilot&&includes('FORUM',id)&&includes('PARTICIPATION',id),forumReply:pilot&&includes('FORUM',id)&&includes('PARTICIPATION',id)&&includes('FORUM_REPLY',id),digests:pilot&&includes('DIGEST',id)}};
       });
       return {channels,linkedDeviceConfigured:configured(),qrPairingSupported:true,
         onboarding:'Scan the QR using WhatsApp → Linked Devices → Link a device. Private session credentials persist encrypted in PostgreSQL; account restrictions and unlinking remain controlled by WhatsApp.'};
