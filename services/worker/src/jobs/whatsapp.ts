@@ -10,6 +10,7 @@ import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './cit
 import {recentServiceTasks,serviceTaskCommand} from './citizenvoice_tasks.js';
 import {canReadForum,forumSelector,getForum} from './citizenvoice_forum.js';
 import {canHandoffWallet,walletAction,walletHandoff} from './citizenvoice_wallet.js';
+import {changeDigest,digestAllowed,digestChannels,digestCommand,listDigests,queueDailyDigests,verifyDigest} from './citizenvoice_digest.js';
 import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
 
 type Row = {
@@ -202,7 +203,18 @@ export function createWhatsAppWorker(input:Input){
     ) UPDATE security.whatsapp_jobs SET state='completed',claimed_at=NULL WHERE job_id=$6 AND state='claimed'`,
     [source.tenant_id,source.thread_id,source.channel_id,text,source.message_id,source.job_id]);
   }
+  const digestSubject=(row:Row)=>({tenantId:row.tenant_id,channelId:row.channel_id,threadId:row.thread_id,messageId:row.message_id,createdAt:row.inbound_created_at});
   async function processReply(row:Row){
+    // Opt-out must take effect even while an assistant is paused or taken over.
+    // Use explicit text only; a guessed audio transcription cannot grant consent.
+    const stop=row.message_kind==='text'?digestCommand(row.body??''):null;
+    if(stop?.action==='unsubscribe'&&row.number_purpose==='service'&&digestChannels(input.env).includes(row.channel_id)){
+      await changeDigest(input.pool,digestSubject(row),stop);
+      if(row.enabled&&row.state==='connected'&&row.mode==='ai'&&row.reply_mode==='always'&&(row.text_replies||row.voice_replies))
+        await enqueueReply(row,row.language==='ha'?'An dakatar da sabbin bayanan da ka yi rajista domin karɓa.':'Your requested subscription updates have been stopped.','authoritative_text');
+      else await complete(row.job_id,'completed');
+      return;
+    }
     if(!row.enabled||row.mode!=='ai'||row.reply_mode==='manual'||
       (!row.text_replies&&!row.voice_replies)){
       await complete(row.job_id,'completed');return;
@@ -294,6 +306,22 @@ export function createWhatsAppWorker(input:Input){
       const canReadCivic=canReadCivicGuidance(serviceContext,input.env);
       const canReadPublicForum=canReadForum(serviceContext,input.env);
       const canOpenWallet=canHandoffWallet(serviceContext,input.env);
+      const canSubscribeNews=digestAllowed(serviceContext,input.env,'news'),canSubscribeForum=digestAllowed(serviceContext,input.env,'forum');
+      const subscription=row.message_kind==='text'?digestCommand(body):null;
+      if(subscription&&(canSubscribeNews||canSubscribeForum)){
+        if(subscription.action==='list'){
+          const entries=await listDigests(input.pool,digestSubject(row));
+          const active=entries.filter(x=>x.kind==='news'?canSubscribeNews:x.kind==='forum'&&canSubscribeForum);
+          await enqueueReply(row,(active.length?active.map(x=>String(x.kind)+': '+String(x.scope)).join('\n'):'No active subscriptions.')+'\n\nReply unsubscribe all to stop updates.','authoritative_text');return;
+        }
+        if(subscription.action==='subscribe'){
+          if(!digestAllowed(serviceContext,input.env,subscription.kind)||row.reply_mode!=='always'){
+            await enqueueReply(row,'Scheduled updates are not enabled for that service on this number.','authoritative_text');return;
+          }
+          await changeDigest(input.pool,digestSubject(row),subscription);
+          await enqueueReply(row,'Daily '+subscription.kind+' updates requested for '+subscription.scope.toUpperCase()+'. Delivery is scheduled for 9 AM–10 AM Nigeria time from tomorrow, when verified content and the connection are available. Reply unsubscribe '+subscription.kind+' or unsubscribe all to stop.','authoritative_text');return;
+        }
+      }
       const wallet=walletAction(body);
       if(wallet&&canOpenWallet){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),wallet,ha),'authoritative_text');return;}
       const forum=forumSelector(body);
@@ -338,6 +366,7 @@ export function createWhatsAppWorker(input:Input){
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
           (canReadCivic?(ha?'\n• Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)':'\n• Civic rights and agency service guides (guide rights)'):'')+
+          (canSubscribeNews?'\n• Daily news opt-in (subscribe news Kano)':'')+(canSubscribeForum?'\n• Daily Forum opt-in (subscribe forum CAC)':'')+
           (canOpenWallet?(ha?'\n• Aika kuɗi, neman kuɗi da duba tarihin ciniki (sai an shiga asusu)':'\n• Send money, request money and wallet activity (secure sign-in)'):'')+
           (canReadPublicForum?(ha?'\n• Karanta batutuwan da aka wallafa a Forum (forum rooms)':'\n• Read published civic Forum topics (forum rooms)'):'')+
           (row.remember_context&&(canReadNews||canReadCivic)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+
@@ -513,6 +542,12 @@ export function createWhatsAppWorker(input:Input){
   }
   async function processSend(row:Row){
     const isDataReceipt=!!row.operator_request_id?.startsWith('wa_data_');
+    const isDigest=!!row.operator_request_id?.startsWith('wa_digest_');
+    if(isDigest&&(!row.enabled||row.message_kind!=='text'||row.direction!=='outbound'||row.mode!=='ai'||row.reply_mode!=='always'||
+      !await verifyDigest(input.pool,input.env,{channelId:row.channel_id,numberPurpose:row.number_purpose,roleLevel:row.role_level,permissions:row.permissions},
+        {tenantId:row.tenant_id,threadId:row.thread_id,key:row.operator_request_id!}))){
+      await complete(row.job_id,'failed','digest_consent_or_scope_unavailable');return;
+    }
     if(isDataReceipt&&!await verifyDataReceipt(row)){await complete(row.job_id,'failed','receipt_authorization_unavailable');return;}
     if(row.message_kind==='audio'&&!row.media_payload_ciphertext){
       // Older TTS-based replies may remain queued after an upgrade. They do
@@ -530,7 +565,7 @@ export function createWhatsAppWorker(input:Input){
     // Pausing AI must not prevent an authorized human operator from replying
     // through a thread explicitly placed in human takeover mode.
     if((!row.enabled&&row.reply_to_message_id)||!row.body||
-      (!row.reply_to_message_id&&row.mode!=='human'&&!isDataReceipt)){
+      (!row.reply_to_message_id&&row.mode!=='human'&&!isDataReceipt&&!isDigest)){
       await complete(row.job_id,'failed','channel_disabled_or_empty');return;
     }
     if(row.state!=='connected'){
@@ -631,6 +666,9 @@ export function createWhatsAppWorker(input:Input){
           }
         }
       }
+      // Reuse the existing durable outbox; only inspect the digest table when
+      // a dedicated channel has been explicitly qualified.
+      if(digestChannels(input.env).length)await queueDailyDigests(input.pool,input.env,publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),call);
       return {claimed:claims.rows.length,completed};
     },
   };
