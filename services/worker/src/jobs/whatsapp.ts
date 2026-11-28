@@ -8,6 +8,7 @@ import {formatWhatsAppTranscript,generateLiveReply,LiveProviderError,withGeminiK
 import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
 import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
 import {recentServiceTasks,serviceTaskCommand} from './citizenvoice_tasks.js';
+import {canReadForum,forumSelector,getForum} from './citizenvoice_forum.js';
 import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
 
 type Row = {
@@ -290,6 +291,9 @@ export function createWhatsAppWorker(input:Input){
       const ha=citizenvoiceReplyLanguage(row.language,body)==='ha';
       const canReadNews=skills.some(s=>s.id==='news');
       const canReadCivic=canReadCivicGuidance(serviceContext,input.env);
+      const canReadPublicForum=canReadForum(serviceContext,input.env);
+      const forum=forumSelector(body);
+      if(forum&&canReadPublicForum){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),forum,call),'authoritative_text');return;}
       const taskCommand=serviceTaskCommand(body);
       if(taskCommand&&(canReadNews||canReadCivic)){
         if(!row.remember_context){await enqueueReply(row,ha?'Ba a kunna tarihin tattaunawa ba. Faɗi abin da kake so mu tattauna yanzu.':'Conversation memory is disabled. Tell me which service you need now.','authoritative_text');return;}
@@ -330,6 +334,7 @@ export function createWhatsAppWorker(input:Input){
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
           (canReadCivic?(ha?'\n• Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)':'\n• Civic rights and agency service guides (guide rights)'):'')+
+          (canReadPublicForum?(ha?'\n• Karanta batutuwan da aka wallafa a Forum (forum rooms)':'\n• Read published civic Forum topics (forum rooms)'):'')+
           (row.remember_context&&(canReadNews||canReadCivic)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+
           (ha?'\n\nFaɗa min abin da kake buƙata.':'\n\nTell me what you need in your own words.');
         await enqueueReply(row,menu,'authoritative_text');return;
