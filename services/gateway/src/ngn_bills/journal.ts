@@ -7,7 +7,7 @@ function project(r:Record<string,unknown>):BillOrder{
   customerId:String(r.customer_id),amountKobo:Number(r.amount_kobo),requiresToken:r.requires_token===true,state:r.state as BillOrder['state'],
   providerRef:typeof r.provider_ref==='string'?r.provider_ref:null,rechargeToken:typeof r.recharge_token==='string'?r.recharge_token:null};
 }
-export function createBillJournal(pool:Pool):Pick<BillPorts,'read'|'recent'|'admit'|'settle'>{
+export function createBillJournal(pool:Pool):Pick<BillPorts,'read'|'recent'|'admit'|'settle'|'cancelUnadmitted'>{
  return {
   async read(a,id){
    const q=await pool.query('SELECT '+columns+' FROM gb_wallet.ngn_bill_orders WHERE tenant_id=$1 AND user_id=$2 AND operation_id=$3',[a.tenantId,a.userId,id]);return q.rows[0]?project(q.rows[0]):null;
@@ -15,11 +15,24 @@ export function createBillJournal(pool:Pool):Pick<BillPorts,'read'|'recent'|'adm
   async recent(a){
    const q=await pool.query('SELECT '+columns+' FROM gb_wallet.ngn_bill_orders WHERE tenant_id=$1 AND user_id=$2 ORDER BY (state=\'pending\') DESC,created_at DESC LIMIT 30',[a.tenantId,a.userId]);return q.rows.map(project);
   },
+  async cancelUnadmitted(a,id){
+   return withTransaction(pool,async c=>{
+    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['ngn-bill:'+JSON.stringify([a.tenantId,a.userId])]);
+    const known=await c.query('SELECT 1 FROM gb_wallet.ngn_bill_orders WHERE tenant_id=$1 AND user_id=$2 AND operation_id=$3',[a.tenantId,a.userId,id]);
+    if(known.rows.length)return false;
+    const spend=await c.query('SELECT 1 FROM gb_wallet.ngn_spends WHERE tenant_id=$1 AND operation_id=$2',[a.tenantId,id]);
+    if(spend.rows.length)return false;
+    await c.query('INSERT INTO gb_wallet.ngn_bill_cancelled_intents(tenant_id,user_id,operation_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[a.tenantId,a.userId,id]);
+    return true;
+   });
+  },
   async admit(a,o,hash){
    return withTransaction(pool,async c=>{
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['ngn-bill:'+JSON.stringify([a.tenantId,a.userId])]);
     const old=await c.query('SELECT request_sha256 FROM gb_wallet.ngn_bill_orders WHERE tenant_id=$1 AND user_id=$2 AND operation_id=$3',[a.tenantId,a.userId,o.operationId]);
     if(old.rows.length){if(old.rows[0]?.request_sha256!==hash)throw Error('bill_conflicting_request');return false;}
+    const cancelled=await c.query('SELECT 1 FROM gb_wallet.ngn_bill_cancelled_intents WHERE tenant_id=$1 AND user_id=$2 AND operation_id=$3',[a.tenantId,a.userId,o.operationId]);
+    if(cancelled.rows.length)throw Error('bill_intent_cancelled');
     const pending=await c.query("SELECT 1 FROM gb_wallet.ngn_bill_orders WHERE tenant_id=$1 AND user_id=$2 AND state='pending' LIMIT 1",[a.tenantId,a.userId]);
     if(pending.rows.length)throw Error('bill_original_pending');
     await createNgnSpending(pool,c).reserve({...a,operationId:o.operationId,idempotencyKey:o.operationId,purpose:o.kind,amountKobo:o.amountKobo});

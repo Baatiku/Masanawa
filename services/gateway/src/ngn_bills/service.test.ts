@@ -6,16 +6,16 @@ const item:ApprovedBill={kind:'utility',billerCode:'BILLER',itemCode:'PREPAID',l
 const now=Date.parse('2026-11-28T12:00:00Z');
 const input={billerCode:'BILLER',itemCode:'PREPAID',customerId:'1234567890',amountKobo:100000};
 function setup(){
- let current=now,order:BillOrder|null=null;
+ let current=now,order:BillOrder|null=null;const cancelled=new Set<string>();
  const validation={valid:true,responseCode:'00',responseMessage:'Verified',customer:input.customerId,name:'Test customer',billerCode:item.billerCode,productCode:item.itemCode,minimum:'1',maximum:'20000'};
  const validate=vi.fn(async()=>validation);
  const items=vi.fn(async()=>[{billerCode:item.billerCode,itemCode:item.itemCode,name:item.label,amount:'0',currency:'NGN' as const,labelName:null}]);
  const pay=vi.fn(async(v:Parameters<BillPorts['pay']>[0]):Promise<FlutterwaveBillReceipt>=>({reference:v.reference,providerReference:'PROVIDER',status:'pending',amount:v.amount,currency:'NGN',customerId:v.customerId,product:'electricity',itemCode:v.itemCode,productName:item.label,extra:null}));
  const status=vi.fn(async(id:string):Promise<FlutterwaveBillReceipt|null>=>order?{reference:id,providerReference:'PROVIDER',status:'successful',amount:'1000.00',currency:'NGN',customerId:input.customerId,product:'electricity',itemCode:item.itemCode,productName:item.label,rechargeToken:'12345678901234567890',extra:null}:null);
  const read=vi.fn(async(actor:Actor,id:string)=>actor.tenantId===a.tenantId&&actor.userId===a.userId&&order?.operationId===id?order:null);
- const admit=vi.fn(async(_a:Actor,o:BillOrder)=>{if(order)return false;order={...o};return true;});
+ const admit=vi.fn(async(_a:Actor,o:BillOrder)=>{if(cancelled.has(o.operationId))throw Error('bill_intent_cancelled');if(order)return false;order={...o};return true;});
  const settle=vi.fn(async(_a:Actor,_o:BillOrder,result:Parameters<BillPorts['settle']>[2])=>{if(order)order={...order,...result};});
- const p:BillPorts={approved:[item],secret:'server-secret-for-testing-only-01234567890',items,validate,pay,status,read,recent:async()=>order?[order]:[],admit,settle,now:()=>current};
+ const p:BillPorts={approved:[item],secret:'server-secret-for-testing-only-01234567890',items,validate,pay,status,read,recent:async()=>order?[order]:[],admit,settle,cancelUnadmitted:async(_actor,id)=>{if(order?.operationId===id)return false;cancelled.add(id);return true;},now:()=>current};
  return {service:createNgnBillService(p),pay,admit,settle,status,validate,items,advance:()=>{current+=301000;}};
 }
 describe('Canonical NGN bill signed review',()=>{
@@ -60,6 +60,16 @@ describe('Canonical NGN bill signed review',()=>{
   s.validate.mockResolvedValueOnce({valid:true,responseCode:'00',responseMessage:'Verified',customer:input.customerId,name:'Changed customer',billerCode:item.billerCode,productCode:item.itemCode,minimum:'1',maximum:'20000'});
   await expect(s.service.confirm(a,q.reviewToken)).rejects.toThrow('bill_customer_changed');
   expect(s.admit).not.toHaveBeenCalled();expect(s.pay).not.toHaveBeenCalled();
+ });
+ it('closes never-admitted originals permanently, but refuses to cancel an admitted payment',async()=>{
+  const s=setup(),q=await s.service.quote(a,input);
+  expect(await s.service.cancelUnadmitted(a,q.operationId)).toEqual({operationId:q.operationId,state:'cancelled'});
+  await expect(s.service.confirm(a,q.reviewToken)).rejects.toThrow('bill_intent_cancelled');
+  expect(s.pay).not.toHaveBeenCalled();
+  const next=await s.service.quote(a,input);s.pay.mockRejectedValueOnce(Error('timeout'));
+  expect((await s.service.confirm(a,next.reviewToken)).state).toBe('pending');
+  await expect(s.service.cancelUnadmitted(a,next.operationId)).rejects.toThrow('bill_original_admitted');
+  expect(s.pay).toHaveBeenCalledTimes(1);
  });
  it('requires exact evidence for settlement, including prepaid token and customer',()=>{
   const o:BillOrder={operationId:'ngnbill_'+'a'.repeat(48),kind:'utility',billerCode:item.billerCode,itemCode:item.itemCode,customerId:input.customerId,amountKobo:100000,requiresToken:true,state:'pending',providerRef:null,rechargeToken:null};

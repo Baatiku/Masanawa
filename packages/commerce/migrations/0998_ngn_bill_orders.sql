@@ -19,3 +19,10 @@ CREATE TABLE gb_wallet.ngn_bill_orders (
 CREATE INDEX ngn_bill_owner_history ON gb_wallet.ngn_bill_orders(tenant_id,user_id,created_at DESC);
 CREATE INDEX ngn_bill_pending_owner ON gb_wallet.ngn_bill_orders(tenant_id,user_id) WHERE state='pending';
 REVOKE ALL ON gb_wallet.ngn_bill_orders FROM PUBLIC;
+
+-- Close a never-admitted original without racing a delayed confirmation.
+CREATE TABLE gb_wallet.ngn_bill_cancelled_intents (
+ tenant_id text NOT NULL,user_id text NOT NULL,operation_id text NOT NULL CHECK(operation_id ~ '^ngnbill_[a-f0-9]{48}$'),
+ cancelled_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(tenant_id,user_id,operation_id)
+);
+REVOKE ALL ON gb_wallet.ngn_bill_cancelled_intents FROM PUBLIC;

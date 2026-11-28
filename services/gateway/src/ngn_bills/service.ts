@@ -17,6 +17,7 @@ export interface BillPorts{
  read:(a:Actor,id:string)=>Promise<BillOrder|null>;
  recent:(a:Actor)=>Promise<readonly BillOrder[]>;
  admit:(a:Actor,o:BillOrder,hash:string)=>Promise<boolean>;
+ cancelUnadmitted:(a:Actor,id:string)=>Promise<boolean>;
  settle:(a:Actor,o:BillOrder,outcome:Exclude<Outcome,{state:'pending'}>)=>Promise<void>;
  now?:()=>number;
 }
@@ -86,6 +87,11 @@ export function createNgnBillService(p:BillPorts){
   catalogue:()=>p.approved.filter(live).map(x=>({kind:x.kind,billerCode:x.billerCode,itemCode:x.itemCode,label:x.label,minKobo:x.minKobo,maxKobo:x.maxKobo,requiresToken:x.requiresToken})),
   recent:async(a:Actor)=>{assertActor(a);return (await p.recent(a)).map(project);},
   reconcile,
+  async cancelUnadmitted(a:Actor,id:string){
+   assertActor(a);if(!op.test(id))throw Error('invalid_bill_operation');
+   if(!await p.cancelUnadmitted(a,id))throw Error('bill_original_admitted');
+   return {operationId:id,state:'cancelled' as const};
+  },
   async quote(a:Actor,input:{billerCode:string;itemCode:string;customerId:string;amountKobo:number}){
    assertActor(a);const item=find(input.billerCode,input.itemCode);if(!item)throw Error('bill_item_unavailable');
    if(!clean(input.customerId,80))throw Error('invalid_bill_customer');
