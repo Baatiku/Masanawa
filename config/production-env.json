@@ -387,6 +387,13 @@
       "description": "Optional comma-separated dedicated pilot channel UUIDs additionally qualified for bounded read-only civic Forum topic discovery. Empty by default; not provider authorization."
     },
     {
+      "name": "MASANAWA_CITIZENVOICE_WHATSAPP_NARRATION_CHANNELS",
+      "owner": "worker/whatsapp",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Default-off optional public information voice narration; text is retained and audio discarded unless output transcription exactly matches the original-language script."
+    },
+    {
       "name": "MASANAWA_CITIZENVOICE_WHATSAPP_PARTICIPATION_CHANNELS",
       "owner": "worker/whatsapp",
       "classification": "public",
