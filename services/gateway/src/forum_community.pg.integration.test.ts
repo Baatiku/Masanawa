@@ -45,6 +45,13 @@ describe.skipIf(!url)('Forum community tools in PostgreSQL',()=>{
   expect(first.json().complaints).toEqual([expect.objectContaining({id:topic,status:'in_progress'})]);
   expect(first.json().polls).toEqual([expect.objectContaining({id:poll,total:null,counts:null})]);
   expect((await get('community?room=rights')).json().polls).toEqual([]);
+  const filtered=await get('community?section=complaints&room=cac&status=in_progress&query=registration&offset=0');expect(filtered.statusCode).toBe(200);expect(filtered.json()).toMatchObject({pinned:[],polls:[],complaints:[{id:topic,status:'in_progress'}],nextOffset:null});
+  expect((await get('community?section=complaints&status=resolved')).json().complaints).toEqual([]);
+  expect((await get('community?section=pinned&query=Hidden')).json().pinned).toEqual([]);
+  expect((await get('community?section=polls&status=open&query=Processing')).json().polls).toEqual([expect.objectContaining({id:poll,total:null,counts:null})]);
+  expect((await get('community?section=polls&status=closed')).json().polls).toEqual([]);
+  expect((await get('community?section=pinned&offset=30')).json().pinned).toEqual([]);
+  for(const path of ['community?section=unknown','community?section=polls&status=voted','community?section=pinned&offset=-1','community?query=registration'])expect((await get(path)).statusCode).toBe(400);
   expect((await get('community/mine')).statusCode).toBe(401);
   expect((await get('community/mine',outsider)).statusCode).toBe(403);
   expect((await post('bookmark',{articleId:'arrest',enabled:true},members[0])).statusCode).toBe(200);
