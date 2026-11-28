@@ -41,7 +41,7 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
     if(status===401||status===403){r.code(status);return {error:'login_required'};}
     const message=e instanceof Error?e.message:'unavailable';
     if(message==='whatsapp_permission_denied'){r.code(403);return {error:message};}
-    if(message==='daily_whatsapp_spend_limit'||message==='purchase_conflict'||message==='price_changed'){r.code(409);return {error:message};}
+    if(message==='daily_whatsapp_spend_limit'||message==='purchase_conflict'||message==='price_changed'||message==='whatsapp_purchase_unresolved'){r.code(409);return {error:message};}
     if(message==='invalid_reviewed_price'||message==='invalid_phone'||message==='invalid_idempotency'){r.code(422);return {error:message};}
     if(e instanceof NgnDataCatalogueError){r.code(e.code==='bundle_unavailable'?404:409);return {error:e.code};}
     if(message.includes('insufficient')){r.code(409);return {error:'insufficient_balance'};}
@@ -107,6 +107,11 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
             p.cost!==b.reviewedCostKobo||p.thread_id!==b.threadId)throw Error('purchase_conflict');
           return;
         }
+        // The same account can have multiple browser tabs and linked numbers.
+        // A different key is not permitted while any earlier approval is unresolved.
+        const unresolved=await client.query(`SELECT 1 FROM security.whatsapp_purchase_approvals
+          WHERE tenant_id=$1 AND user_id=$2 AND state IN ('requested','pending') LIMIT 1`,[a.tenantId,a.userId]);
+        if(unresolved.rows.length)throw Error('whatsapp_purchase_unresolved');
         const recent=await client.query(`SELECT coalesce(sum(reviewed_cost_kobo),0)::bigint AS total
           FROM security.whatsapp_purchase_approvals WHERE tenant_id=$1 AND user_id=$2
             AND created_at>=clock_timestamp()-interval '24 hours'`,[a.tenantId,a.userId]);
@@ -138,7 +143,9 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
         FROM security.whatsapp_purchase_approvals
         WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3
         ORDER BY (state IN ('requested','pending')) DESC,created_at DESC LIMIT 30`,[a.tenantId,a.userId,threadId]);
-      return {purchases:recent.rows};
+      const unresolved=await input.pool.query(`SELECT 1 FROM security.whatsapp_purchase_approvals
+        WHERE tenant_id=$1 AND user_id=$2 AND state IN ('requested','pending') LIMIT 1`,[a.tenantId,a.userId]);
+      return {purchases:recent.rows,accountHasUnresolved:unresolved.rows.length>0};
     }catch(e){return deny(e,r);}
   });
   app.get('/v1/whatsapp/link/data/status',{schema:{querystring:Type.Object({threadId:uuid,
