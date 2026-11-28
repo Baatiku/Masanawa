@@ -1,3 +1,5 @@
+import {parseApprovedBills} from './ngn_bills/service.js';
+import {createBillJournal} from './ngn_bills/journal.js';
 import {captureCivicAssessmentHistory} from './civic_rating_routes.js';
 import {callGreeting} from './ngn_calls/greeting.js';
 import {createNewsFeedPoller} from '@masanawa/postgres';
@@ -2305,7 +2307,18 @@ export async function startGatewayService(
       })():undefined);
     if(ngnActivation.purchases&&!ngnDataPurchases)
       throw new TypeError('NGN Buy Data purchase enabled without its qualified provider and durable ledger');
+    const ngnBills:GatewayAppOptions['ngnBills']=options.appOptions?.ngnBills??(
+      env.MASANAWA_NGN_BILLS_ENABLED==='true'?(()=>{
+        if(!directNgnWallet||!featurePool||!customerAuth||!flutterwaveBills||!mbSendReviewSecret||Buffer.byteLength(mbSendReviewSecret)<32)
+          throw new Error('NGN bills require qualified provider, authenticated customer sessions and canonical wallet');
+        const approved=parseApprovedBills(env.MASANAWA_NGN_BILL_APPROVALS_JSON??'');
+        return {authorize:directNgnWallet.authorize,beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header}),
+          service:{approved,secret:mbSendReviewSecret,...createBillJournal(featurePool),
+            items:(biller:string)=>flutterwaveBills.listItems(biller),validate:(item:string,customer:string)=>flutterwaveBills.validateCustomer(item,customer),
+            pay:(input:Parameters<typeof flutterwaveBills.createPayment>[0])=>flutterwaveBills.createPayment(input),status:(id:string)=>flutterwaveBills.getStatus(id)}};
+      })():undefined);
     app = appFactory({
+      ...(ngnBills?{ngnBills}:{}),
       ...(status ? {status} : {}),
       ...(masana ? {masana} : {}),
       ...(masanaInbox ? {masanaInbox} : {}),
