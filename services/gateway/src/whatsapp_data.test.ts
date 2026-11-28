@@ -100,7 +100,7 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
     let order:{operationId:string;userId:string;bundleId:string;version:string;phone:string;amountNgn:string;costKobo:number;state:'pending'|'delivered'|'failed'}|null=null;
     const query=vi.fn(async(sql:string,parameters:unknown[]=[])=>{
       if(sql.includes('SELECT t.thread_id FROM security.whatsapp_account_links'))return {rows:[{thread_id:threadId}]};
-      if(sql.includes('SELECT bundle_id,version,recipient_phone'))return {rows:rows.has(String(parameters[2]))?[rows.get(String(parameters[2]))]:[]};
+      if(sql.includes('SELECT bundle_id,version,recipient_phone,reviewed_cost_kobo::int'))return {rows:rows.has(String(parameters[2]))?[rows.get(String(parameters[2]))]:[]};
       if(sql.includes('SELECT bundle_id,version,recipient_phone,reviewed_cost_kobo,state,operation_id'))return {rows:[{bundle_id:'MTN:DATA',version:'v1',recipient_phone:'08012345678',reviewed_cost_kobo:10000,state:'requested',operation_id:null}]};
       if(sql.includes('SELECT coalesce(sum(reviewed_cost_kobo)'))return {rows:[{total:'0'}]};
       if(sql.includes('INSERT INTO security.whatsapp_purchase_approvals')){
