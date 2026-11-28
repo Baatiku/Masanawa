@@ -10,7 +10,7 @@ export function canReadCivicGuidance(ctx:Context,env:Env):boolean{
 export function civicGuidanceSelector(message:string):Selector|null{
  const s=message.trim().toLowerCase();
  const exact=s.match(/^guide ([a-z0-9-]{1,80})[.!?]?$/);
- if(exact)return {article:exact[1]};
+ if(exact){const id=exact[1]!;return ['rights','tenants','police','employment','banking','electricity','education','health','digital','business','cac','nimc','ndpc','fccpc','cbn','frsc','nafdac','nhrc'].includes(id)?{room:id}:{article:id};}
  const state=requestedNewsState(s),local=state?{state}:{};
  if(/\b(?:register|registration)\b.*\bbusiness name\b|\bbusiness name\b.*\b(?:register|registration)\b/.test(s))return {article:'cac-business-registration',...local};
  if(/\b(?:incorporate|incorporation)\b.*\bcompany\b|\bregister (?:a |my )?company\b/.test(s))return {article:'cac-company-incorporation',...local};
@@ -23,7 +23,7 @@ export function civicGuidanceSelector(message:string):Selector|null{
  if(/\b(?:personal data|data privacy|data protection)\b.*\b(?:rights?|complaint|access|guidance)\b|\b(?:rights?|complaint|guidance)\b.*\b(?:personal data|data privacy|data protection)\b/.test(s))return {room:'ndpc',...local};
  if(/\b(?:know your rights|my constitutional rights|constitutional rights|human rights guidance)\b/.test(s))return {room:'rights',...local};
  const room=s.match(/^(?:guide|guidance|services|information|help with)\s+(cac|nimc|ndpc|fccpc|cbn|frsc|nafdac|nhrc|electricity|banking|employment|education|health|police|digital|business|tenants|rights)(?:[.!?])?$/);
- if(room)return {room:room[1]};
+ if(room)return {room:room[1]!};
  return null;
 }
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
@@ -37,7 +37,7 @@ export function renderCivicGuidance(payload:unknown,selector:Selector):string|nu
   if(d.articles.length!==1||a.id!==selector.article||!Array.isArray(a.steps))return null;
   const title=line(a.title,180),meaning=line(a.meaning,900),reference=line(a.reference,700);
   if(!title||!meaning||!reference)return null;
-  const steps=a.steps.slice(0,8).map((s,i)=>[i+1,line(s,450)]).filter(s=>s[1]).map(s=>s[0]+'. '+s[1]);
+  const steps=a.steps.slice(0,8).flatMap((s,i)=>{const value=line(s,450);return value?[String(i+1)+'. '+value]:[];});
   out.push(title,meaning,steps.join('\n'),'Reference: '+reference);
   const limit=line(a.limit,500);if(limit)out.push('Important: '+limit);
  }else{
