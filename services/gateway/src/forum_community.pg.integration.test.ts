@@ -34,6 +34,12 @@ describe.skipIf(!url)('Forum community tools in PostgreSQL',()=>{
   expect((await get('topics?query=Unique%20search%20fixture')).json().topics).toEqual([expect.objectContaining({id:channel,system_channel:true})]);
   expect((await get('topics?query=Private%20pending%20marker')).json().topics).toEqual([]);
   expect((await get('topics')).json().topics).toEqual([expect.objectContaining({id:topic,system_channel:false})]);
+  expect((await get('topics?room=cac&kind=complaint&jurisdiction=national')).json().topics).toEqual([expect.objectContaining({id:topic,system_channel:false})]);
+  expect((await get('topics?kind=question')).json().topics).toEqual([]);
+  expect((await get('topics?jurisdiction=Lagos')).json().topics).toEqual([]);
+  expect((await get('topics?kind=invalid')).statusCode).toBe(400);
+  expect((await get('topics?offset=-1')).statusCode).toBe(400);
+  expect((await get('topics?query=Unique%20search%20fixture&kind=complaint')).json().topics).toEqual([]);
   const first=await get('community?room=cac');expect(first.statusCode).toBe(200);
   expect(first.json().pinned.map((p:{id:string})=>p.id)).toEqual([topic]);
   expect(first.json().complaints).toEqual([expect.objectContaining({id:topic,status:'in_progress'})]);
