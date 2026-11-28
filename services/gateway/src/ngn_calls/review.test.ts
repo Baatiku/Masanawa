@@ -28,7 +28,7 @@ describe('protected direct NGN call review',()=>{
     delete f.ports.pricing;
     f.ports.balance=async()=>({balanceKobo:0,heldKobo:0,availableKobo:0,debtKobo:0,frozen:false});
     const review=await f.service.review(f.actor,f.args);
-    expect(review).toMatchObject({budgetKobo:0,maxConnectedSeconds:600,rateKoboPerStartedSecond:0});
+    expect(review).toMatchObject({budgetKobo:0,maxConnectedSeconds:3600,rateKoboPerStartedSecond:0});
     expect(await f.service.confirm(f.actor,{reviewToken:review.reviewToken,accepted:true}))
       .toMatchObject({budgetKobo:0,rateKoboPerStartedSecond:0});
   });
@@ -48,11 +48,11 @@ describe('protected direct NGN call review',()=>{
     f.ports.pricing=async()=>({billingEnabled:false,replyKobo:275,callKoboPerStartedSecond:125,revision:3});
     f.ports.balance=async()=>({balanceKobo:0,heldKobo:0,availableKobo:0,debtKobo:0,frozen:false});
     const review=await f.service.review(f.actor,f.args);
-    expect(review).toMatchObject({budgetKobo:0,maxConnectedSeconds:600,rateKoboPerStartedSecond:0});
+    expect(review).toMatchObject({budgetKobo:0,maxConnectedSeconds:3600,rateKoboPerStartedSecond:0});
     const result=await f.service.confirm(f.actor,{reviewToken:review.reviewToken,accepted:true});
-    expect(result).toMatchObject({budgetKobo:0,rateKoboPerStartedSecond:0,maxConnectedSeconds:600});
+    expect(result).toMatchObject({budgetKobo:0,rateKoboPerStartedSecond:0,maxConnectedSeconds:3600});
     expect(f.admit).toHaveBeenCalledWith(f.actor,expect.objectContaining({
-      budgetKobo:0,rateKoboPerStartedSecond:0,maxConnectedSeconds:600,
+      budgetKobo:0,rateKoboPerStartedSecond:0,maxConnectedSeconds:3600,
     }));
   });
   it('freezes a non-default paid tariff on the signed call quote',async()=>{

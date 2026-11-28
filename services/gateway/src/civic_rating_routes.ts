@@ -26,6 +26,14 @@ export function publicRatingSummary(histogram:readonly number[]){
  if(count<CIVIC_RATING_MINIMUM)return {published:false,minimum:CIVIC_RATING_MINIMUM,count:null,average:null,approval:null};
  return {published:true,minimum:CIVIC_RATING_MINIMUM,count:Math.floor(count/10)*10,average:Math.round((one+2*two+3*three+4*four+5*five)/count*10)/10,approval:Math.round(((four+five)/count)*20)*5};
 }
+/** Live profile results count every active participating account. Historical
+ * rankings keep their existing coarse publication threshold separately. */
+export function liveProfileRatingSummary(histogram:readonly number[]){
+ const [one=0,two=0,three=0,four=0,five=0]=histogram;
+ const count=one+two+three+four+five;
+ if(count===0)return {published:false,minimum:1,count:null,average:null,approval:null};
+ return {published:true,minimum:1,count,average:Math.round((one+2*two+3*three+4*four+5*five)/count*10)/10,approval:Math.round((four+five)/count*100)};
+}
 const eligibleSubjectsSql=`
  SELECT c.character_id, v.constitution->'disclosurePolicy'->>'civicPersonId' AS person_id, v.constitution->'disclosurePolicy'->>'civicAgencyId' AS agency_id, v.constitution->'publicOfficial'->>'officialName' AS official_name, CASE WHEN v.constitution->'disclosurePolicy'->>'representation'='independent_civic_ai_guide'
  OR (r.approved_by='masanawa-civic-seed-v1' AND COALESCE(r.profile->>'civicAgencyId','')<>'') THEN 'agency' ELSE 'person' END AS kind
@@ -84,16 +92,6 @@ async function publicSubject(db:Query,tenant:string,subject:string){
  const row=matches.rows[0]!;
  return row;
 }
-/** A historical band is published once, only after the UTC observation day.
- * It is never recalculated or accompanied by a small-cohort count. */
-async function readEarlyBand(db:Query,tenant:string,id:string,measure:'record'|'confidence'){
- const row=(await db.query<{low:number;asOf:string}>(`
-  SELECT band_low AS low,to_char(observed_day,'YYYY-MM-DD') AS "asOf"
-  FROM agents.civic_early_assessments WHERE tenant_id=$1 AND character_id=$2 AND measure=$3
-   AND observed_day < (clock_timestamp() AT TIME ZONE 'UTC')::date
- `,[tenant,id,measure])).rows[0];
- return row?{early:{low:row.low,high:row.low+25,asOf:row.asOf}}:{};
-}
 async function readPublicSummary(db:Query,tenant:string,subject:string,confidence=false){
  const row=await publicSubject(db,tenant,subject);
  if(confidence&&row.kind!=='person')throw new RatingError(404,'civic_rating_subject_unavailable');
@@ -102,9 +100,9 @@ async function readPublicSummary(db:Query,tenant:string,subject:string,confidenc
  JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active'
  WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[tenant,row.character_id]);
  const histogram=[0,0,0,0,0];for(const r of result.rows)histogram[r.score-1]=r.count;
- const {published,minimum,count,approval}=publicRatingSummary(histogram);
+ const {published,minimum,count,approval}=liveProfileRatingSummary(histogram);
  // Never expose account identity, personal rating, precise score mean or raw histogram.
- return {kind:row.kind,published,minimum,count,approval,...(published?{}:await readEarlyBand(db,tenant,row.character_id,confidence?'confidence':'record'))};
+ return {kind:row.kind,published,minimum,count,approval};
 }
 
 async function readSummary(db:Query,actor:Actor,id:string){
@@ -113,8 +111,8 @@ async function readSummary(db:Query,actor:Actor,id:string){
  const result=await db.query<{score:number;count:number}>(`SELECT x.score,count(*)::integer AS count FROM agents.civic_ratings x JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active' WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[actor.tenantId,id]);
  const own=await db.query<{score:number}>(`SELECT score FROM agents.civic_ratings WHERE tenant_id=$1 AND user_id=$2 AND character_id=$3`,[actor.tenantId,actor.userId,id]);
  const histogram=[0,0,0,0,0];for(const r of result.rows){histogram[r.score-1]=r.count;}
- const summary=publicRatingSummary(histogram);
- return {kind:eligible.rows[0].kind,myRating:own.rows[0]?.score??null,...summary,...(summary.published?{}:await readEarlyBand(db,actor.tenantId,id,'record'))};
+ const summary=liveProfileRatingSummary(histogram);
+ return {kind:eligible.rows[0].kind,myRating:own.rows[0]?.score??null,...summary};
 }
 async function readConfidence(db:Query,actor:Actor,id:string){
  const eligible=await db.query<{kind:'person'|'agency'}>(eligibleSql,[actor.tenantId,id]);
@@ -122,8 +120,8 @@ async function readConfidence(db:Query,actor:Actor,id:string){
  const result=await db.query<{score:number;count:number}>(`SELECT x.score,count(*)::integer AS count FROM agents.civic_leadership_confidence x JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active' WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[actor.tenantId,id]);
  const own=await db.query<{score:number}>(`SELECT score FROM agents.civic_leadership_confidence WHERE tenant_id=$1 AND user_id=$2 AND character_id=$3`,[actor.tenantId,actor.userId,id]);
  const histogram=[0,0,0,0,0];for(const r of result.rows)histogram[r.score-1]=r.count;
- const summary=publicRatingSummary(histogram);
- return {kind:'person',myRating:own.rows[0]?.score??null,...summary,...(summary.published?{}:await readEarlyBand(db,actor.tenantId,id,'confidence'))};
+ const summary=liveProfileRatingSummary(histogram);
+ return {kind:'person',myRating:own.rows[0]?.score??null,...summary};
 }
 /** Daily mature snapshots and a single delayed early band. No individual IDs, raw scores or inferred past results. */
 export async function captureCivicAssessmentHistory(pool:Pool,tenant:string){

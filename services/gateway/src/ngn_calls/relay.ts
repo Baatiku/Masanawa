@@ -232,11 +232,12 @@ export function createNgnCallRelay(options:RelayOptions){
             endOfSpeechSensitivity:'END_SENSITIVITY_HIGH',
             prefixPaddingMs:250,silenceDurationMs:800,
           }};
-          if(ticket.grant.systemInstruction)canonical.systemInstruction={parts:[{text:ticket.grant.systemInstruction}]};
-          else delete canonical.systemInstruction;
+          const calmSpeechInstruction="Speak exceptionally calmly and deliberately, around 80–95 words per minute. Use natural pauses between phrases, clear syllables and unhurried articulation. Never accelerate to fit a reply; use short sentences, listen fully and reason carefully before responding. In Hausa, use natural Nigerian Hausa pronunciation and rhythm; do not imitate an English accent. Maintain this measured pace for the whole call.";
+          const spokenInstruction=[ticket.grant.systemInstruction,calmSpeechInstruction].filter(Boolean).join('\n');
+          canonical.systemInstruction={parts:[{text:spokenInstruction}]};
           if(officialEvidence){
             canonical.tools=[officialLiveTool];
-            canonical.systemInstruction={parts:[{text:(ticket.grant.systemInstruction??'')+'\n'+officialLiveToolInstruction}]};
+            canonical.systemInstruction={parts:[{text:spokenInstruction+'\n'+officialLiveToolInstruction}]};
           }
           if(input.sessionResumption){
             const saved=resumptions.get(ticket.id)?.handle;
