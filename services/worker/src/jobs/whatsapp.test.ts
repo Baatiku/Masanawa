@@ -2,6 +2,7 @@ import {describe,expect,it,vi} from 'vitest';
 import {createHash,randomBytes} from 'node:crypto';
 import {createWhatsAppWorker} from './whatsapp.js';
 import {encryptLinkedSecret} from './whatsapp_linked.js';
+import {LiveProviderError,type generateLiveReply} from './whatsapp_live.js';
 
 const row={job_id:'job-1',kind:'reply',message_id:'message-1',tenant_id:'tenant-1',channel_id:'channel-1',
   thread_id:'thread-1',customer_wa_id:'2348012345678@s.whatsapp.net',mode:'ai',body:'Hello',direction:'inbound',
@@ -16,7 +17,7 @@ const row={job_id:'job-1',kind:'reply',message_id:'message-1',tenant_id:'tenant-
   working_hours:{timezone:'Africa/Lagos',days:[0,1,2,3,4,5,6],start:'00:00',end:'23:59'},
 };
 
-function setup(overrides:Record<string,unknown>,options:{env?:Record<string,string>;fetch?:typeof fetch;
+function setup(overrides:Record<string,unknown>,options:{env?:Record<string,string>;fetch?:typeof fetch;generateVoice?:typeof generateLiveReply;
   transcribe?:(channelId:string,ciphertext:Buffer)=>Promise<string>;
   previousDeliveredText?:string;taskHistory?:{body?:string;source_body?:string;service_task?:unknown}[];receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
   const calls:{sql:string;parameters:unknown[]}[]=[];
@@ -40,7 +41,7 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
   const send=vi.fn(async()=> 'wa-receipt');
   const sendVoice=vi.fn(async()=> 'wa-voice-receipt');
   return {calls,send,sendVoice,worker:createWhatsAppWorker({pool:pool as never,env:options.env??{},
-    ...(options.fetch?{fetch:options.fetch}:{}),...(options.transcribe?{transcribe:options.transcribe}:{}),send,sendVoice})};
+    ...(options.fetch?{fetch:options.fetch}:{}),...(options.transcribe?{transcribe:options.transcribe}:{}),...(options.generateVoice?{generateVoice:options.generateVoice}:{}),send,sendVoice})};
 }
 
 describe('WhatsApp availability and owner takeover',()=>{
@@ -381,4 +382,44 @@ it('uses Hausa for a greeting-only assistant and does not invent a service capab
  await mock.worker.runOnce();
  const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
  expect(outgoing?.parameters[3]).toContain('Me zan iya taimaka maka');expect(outgoing?.parameters[3]).not.toContain('How may I help');
+});
+
+describe('Voice generation failure continuity',()=>{
+ it('falls back to one contextual text answer without queuing bogus audio or echoing the question',async()=>{
+  const generateVoice=vi.fn(async()=>{throw new LiveProviderError('live_quota');});
+  const provider=vi.fn(async()=>Response.json({candidates:[{content:{parts:[{text:'Ga cikakken bayani.'}]}}]}));
+  const mock=setup({body:'Gyara lambar NIN',voice_replies:true,text_replies:true,language:'auto',remember_context:false},
+   {env:{MASANAWA_GEMINI_API_KEY:'test-key'},generateVoice,fetch:provider as unknown as typeof fetch});
+  // Use an ordinary, non-account FAQ to exercise the model path.
+  const ordinary=setup({body:'Sannu, yi min bayani game da ilimi',voice_replies:true,text_replies:true,language:'auto',remember_context:false},
+   {env:{MASANAWA_GEMINI_API_KEY:'test-key'},generateVoice,fetch:provider as unknown as typeof fetch});
+  await ordinary.worker.runOnce();
+  expect(generateVoice).toHaveBeenCalledOnce();expect(provider).toHaveBeenCalledOnce();
+  const out=ordinary.calls.filter(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+  expect(out).toHaveLength(1);expect(out[0]?.parameters[3]).toBe('Ga cikakken bayani.');
+  expect(out[0]?.parameters[6]).toEqual(['text']);expect(out[0]?.parameters[7]).toBeNull();
+  expect(ordinary.calls.some(c=>c.parameters.includes('live_quota'))).toBe(true);
+  // The protected request must not invoke generic model reasoning.
+  await mock.worker.runOnce();
+  expect(provider).toHaveBeenCalledOnce();
+ });
+ it('keeps exact scripted text when narration is altered and never queues altered audio',async()=>{
+  const generateVoice=vi.fn(async()=>({transcript:'Incorrect message',pcm:Buffer.from([1,2])}));
+  const mock=setup({body:'Sannu',voice_replies:true,text_replies:true,language:'ha',permissions:['greet']},
+   {env:{MASANAWA_GEMINI_API_KEY:'test-key'},generateVoice});
+  await mock.worker.runOnce();
+  const out=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+  expect(out?.parameters[3]).toContain('Me zan iya taimaka maka');expect(out?.parameters[6]).toEqual(['text']);
+  expect(out?.parameters[7]).toBeNull();
+ });
+ it('preserves voice-only retry policy without unsolicited text fallback',async()=>{
+  const generateVoice=vi.fn(async()=>{throw new LiveProviderError('live_unavailable');});
+  const provider=vi.fn();
+  const mock=setup({body:'Tell me about education',voice_replies:true,text_replies:false,remember_context:false},
+   {env:{MASANAWA_GEMINI_API_KEY:'test-key'},generateVoice,fetch:provider as unknown as typeof fetch});
+  await mock.worker.runOnce();
+  expect(generateVoice).toHaveBeenCalledOnce();expect(provider).not.toHaveBeenCalled();
+  expect(mock.calls.some(c=>c.parameters.includes('live_unavailable')&&c.sql.includes('attempts>=16'))).toBe(true);
+  expect(mock.calls.some(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'))).toBe(false);
+ });
 });
