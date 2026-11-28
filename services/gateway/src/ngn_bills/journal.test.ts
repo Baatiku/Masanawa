@@ -46,6 +46,15 @@ describe('Canonical NGN bill journal PostgreSQL',()=>{
   expect(await j.read({...a,userId:'bob'},o.operationId)).toBeNull();
   expect((await db.query('SELECT count(*)::int AS n FROM gb_wallet.ngn_spend_entries WHERE tenant_id=$1',[a.tenantId])).rows[0]).toEqual({n:1});
  });
+ it('appends one compensating credit after delivery without modifying the debit',async()=>{
+  const j=createBillJournal(pool),w=createNgnSpending(pool),o=order(5);
+  await j.admit(a,o,hash);await j.settle(a,o,{state:'delivered',providerRef:'FW-TEST',rechargeToken:'TOKEN'});
+  await expect(j.refund(a,o,'OTHER')).rejects.toThrow('bill_refund_conflict');
+  await j.refund(a,o,'FW-TEST');await j.refund(a,o,'FW-TEST');
+  expect(await w.balance(a)).toMatchObject({balanceKobo:1000,heldKobo:0});
+  expect(await j.read(a,o.operationId)).toMatchObject({state:'refunded',rechargeToken:null});
+  expect((await db.query("SELECT purpose,delta_kobo::text FROM gb_wallet.ngn_spend_entries WHERE tenant_id=$1 ORDER BY delta_kobo",[a.tenantId])).rows).toEqual([{purpose:'utility',delta_kobo:'-200'},{purpose:'bill_refund',delta_kobo:'200'}]);
+ });
  it('releases a verified failure without capturing and blocks contradictory settlement',async()=>{
   const j=createBillJournal(pool),w=createNgnSpending(pool),o=order(4);
   await j.admit(a,o,hash);

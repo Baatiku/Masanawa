@@ -4,7 +4,7 @@ import {normalizeNigerianMobile} from '../ngn_data/data_catalogue.js';
 export type Actor={tenantId:string;userId:string};
 export type BillKind='airtime'|'utility';
 export type ApprovedBill={kind:BillKind;billerCode:string;itemCode:string;label:string;minKobo:number;maxKobo:number;requiresToken:boolean;expiresAt:string};
-export type BillOrder={operationId:string;kind:BillKind;billerCode:string;itemCode:string;customerId:string;amountKobo:number;requiresToken:boolean;state:'pending'|'delivered'|'failed';providerRef:string|null;rechargeToken:string|null};
+export type BillOrder={operationId:string;kind:BillKind;billerCode:string;itemCode:string;customerId:string;amountKobo:number;requiresToken:boolean;state:'pending'|'delivered'|'failed'|'refunded';providerRef:string|null;rechargeToken:string|null};
 type Review={actor:Actor;operationId:string;item:ApprovedBill;customerId:string;customerName:string|null;amountKobo:number;expiresAt:number};
 type Outcome={state:'pending'}|{state:'delivered'|'failed';providerRef:string;rechargeToken:string|null};
 export interface BillPorts{
@@ -19,6 +19,8 @@ export interface BillPorts{
  admit:(a:Actor,o:BillOrder,hash:string)=>Promise<boolean>;
  cancelUnadmitted:(a:Actor,id:string)=>Promise<boolean>;
  settle:(a:Actor,o:BillOrder,outcome:Exclude<Outcome,{state:'pending'}>)=>Promise<void>;
+ refundEnabled?:boolean;
+ refund?:(a:Actor,o:BillOrder,providerRef:string)=>Promise<void>;
  now?:()=>number;
 }
 const code=/^[A-Za-z0-9_-]{1,128}$/;
@@ -75,6 +77,16 @@ export function createNgnBillService(p:BillPorts){
  const reconcile=async(a:Actor,id:string)=>{
   assertActor(a);if(!op.test(id))throw Error('invalid_bill_operation');
   const old=await p.read(a,id);if(!old)throw Error('bill_not_found');
+  if(old.state==='delivered'&&p.refundEnabled&&p.refund){
+   let receipt:FlutterwaveBillReceipt|null;try{receipt=await p.status(id);}catch{return project(old);}
+   const evidence=verifiedBillOutcome(old,receipt);
+   if(receipt?.status==='reversed'&&evidence.state==='failed'&&evidence.providerRef===old.providerRef){
+    await p.refund(a,old,evidence.providerRef);
+    const updated=await p.read(a,id);if(!updated||updated.state!=='refunded')throw Error('bill_refund_unconfirmed');
+    return project(updated);
+   }
+   return project(old);
+  }
   if(old.state!=='pending')return project(old);
   let receipt:FlutterwaveBillReceipt|null;
   try{receipt=await p.status(id);}catch{return project(old);}

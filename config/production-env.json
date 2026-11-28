@@ -711,6 +711,13 @@
       "description": "Server-reviewed Nigerian biller/item allowlist with amount limits, token requirement and expiry; required when qualified NGN bills are enabled."
     },
     {
+      "name": "MASANAWA_NGN_BILL_REFUNDS_ENABLED",
+      "owner": "gateway/billing",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Default-off automatic full bill reversal credits after independently verified matching provider status and original debit. Live reversal qualification required."
+    },
+    {
       "name": "MASANAWA_NGN_BILLS_ENABLED",
       "owner": "gateway/billing",
       "classification": "public",

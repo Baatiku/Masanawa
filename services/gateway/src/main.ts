@@ -2313,7 +2313,7 @@ export async function startGatewayService(
           throw new Error('NGN bills require qualified provider, authenticated customer sessions and canonical wallet');
         const approved=parseApprovedBills(env.MASANAWA_NGN_BILL_APPROVALS_JSON??'');
         return {authorize:directNgnWallet.authorize,beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header}),
-          service:{approved,secret:mbSendReviewSecret,...createBillJournal(featurePool),
+          service:{approved,secret:mbSendReviewSecret,refundEnabled:env.MASANAWA_NGN_BILL_REFUNDS_ENABLED==='true',...createBillJournal(featurePool),
             items:(biller:string)=>flutterwaveBills.listItems(biller),validate:(item:string,customer:string)=>flutterwaveBills.validateCustomer(item,customer),
             pay:(input:Parameters<typeof flutterwaveBills.createPayment>[0])=>flutterwaveBills.createPayment(input),status:(id:string)=>flutterwaveBills.getStatus(id)}};
       })():undefined);
