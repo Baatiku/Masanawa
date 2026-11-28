@@ -23,6 +23,16 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(wantsAccountRegistration('Create my account')).toBe(true);
   expect(wantsAccountLink('Please link my account')).toBe(true);
  });
+ it('recognizes standard Hausa account intents, preserves business disambiguation and respects language preference',()=>{
+  for(const prompt of ['Yi min rajista','Buɗe min asusu','Buɗe sabon asusu a Citizenvoice'])expect(wantsAccountRegistration(prompt)).toBe(true);
+  for(const prompt of ['Yi min rajista da CAC','Buɗe asusu a banki','Yi min rajistar kamfani'])expect(wantsAccountRegistration(prompt)).toBe(false);
+  expect(wantsAccountLink('Haɗa min asusu')).toBe(true);
+  expect(wantsAccountLink('Haɗa asusuna da banki')).toBe(false);
+  expect(citizenvoiceReplyLanguage('auto','Sayen data')).toBe('ha');
+  expect(citizenvoiceReplyLanguage('auto','Buɗe min asusu')).toBe('ha');
+  expect(citizenvoiceReplyLanguage('en','Buɗe min asusu')).toBe('en');
+  expect(wantsData('Sayen data')).toBe(true);
+ });
  it('does not activate unsupported writes or political features',()=>{
   expect(citizenvoiceIntent('Send ₦2,000 to my brother')).toBe('unsupported');
   expect(citizenvoiceIntent('Show me forum updates')).toBe('unsupported');
