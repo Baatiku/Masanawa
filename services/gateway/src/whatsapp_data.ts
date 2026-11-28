@@ -66,6 +66,16 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
         `Citizenvoice Buy Data receipt: ${b.bundleId} for ••••${b.recipientPhone.slice(-4)}. Amount: ₦${(b.reviewedCostKobo/100).toFixed(2)}. Status: delivered. Reference: ${operationId}.`,
         messageKey(a,b.idempotencyKey)]);
   };
+  const finishPurchase=async(a:Customer,b:{threadId:string;bundleId:string;version:string;recipientPhone:string;idempotencyKey:string;reviewedCostKobo:number})=>{
+    const result=await service.purchase(a,b);
+    await input.pool.query(`UPDATE security.whatsapp_purchase_approvals SET state=$4,operation_id=$5
+      WHERE tenant_id=$1 AND user_id=$2 AND idempotency_key=$3`,[a.tenantId,a.userId,b.idempotencyKey,result.state,result.operationId]);
+    await input.pool.query(`INSERT INTO security.whatsapp_audit(tenant_id,actor_id,action,metadata)
+      VALUES($1,$2,'customer.data_purchase',$3::jsonb)`,[a.tenantId,a.userId,
+      JSON.stringify({threadId:b.threadId,operationId:result.operationId,state:result.state,costKobo:b.reviewedCostKobo})]);
+    if(result.state==='delivered')await queueReceipt(a,b,result.operationId);
+    return {currency:'NGN',unit:'kobo',...result};
+  };
   app.get('/v1/whatsapp/link/data/bundles',{schema:{querystring:Type.Object({threadId:uuid},{additionalProperties:false})}},async(q,r)=>{
     r.header('cache-control','private, no-store');
     try{
@@ -120,14 +130,90 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
           (tenant_id,user_id,thread_id,idempotency_key,bundle_id,version,recipient_phone,reviewed_cost_kobo)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[a.tenantId,a.userId,b.threadId,b.idempotencyKey,b.bundleId,b.version,b.recipientPhone,b.reviewedCostKobo]);
       });
-      const result=await service.purchase(a,b);
-      await input.pool.query(`UPDATE security.whatsapp_purchase_approvals SET state=$4,operation_id=$5
-        WHERE tenant_id=$1 AND user_id=$2 AND idempotency_key=$3`,[a.tenantId,a.userId,b.idempotencyKey,result.state,result.operationId]);
-      await input.pool.query(`INSERT INTO security.whatsapp_audit(tenant_id,actor_id,action,metadata)
-        VALUES($1,$2,'customer.data_purchase',$3::jsonb)`,[a.tenantId,a.userId,
-        JSON.stringify({threadId:b.threadId,operationId:result.operationId,state:result.state,costKobo:b.reviewedCostKobo})]);
-      if(result.state==='delivered')await queueReceipt(a,b,result.operationId);
-      return {currency:'NGN',unit:'kobo',...result};
+      return await finishPurchase(a,b);
+    }catch(e){return deny(e,r);}
+  });
+  // An interrupted requested approval can be resumed only by an authenticated
+  // customer reviewing the original masked recipient and exact stored price.
+  // No replacement key, target, bundle or price may be supplied by the browser.
+  app.post('/v1/whatsapp/link/data/resume',{schema:{body:Type.Object({threadId:uuid,
+    idempotencyKey:Type.String({pattern:'^[A-Za-z0-9_-]{16,100} Never expose full
+  // recipient details or provider credentials in this list.
+  app.get('/v1/whatsapp/link/data/recent',{schema:{querystring:Type.Object({threadId:uuid},{additionalProperties:false})}},async(q,r)=>{
+    r.header('cache-control','private, no-store');
+    try{
+      const a=await actor(q.headers.authorization);const {threadId}=q.query as {threadId:string};
+      await linked(a,threadId,'transaction_status');
+      const recent=await input.pool.query(`SELECT idempotency_key AS "idempotencyKey",bundle_id AS "bundleId",
+        right(recipient_phone,4) AS "recipientLast4",reviewed_cost_kobo::int AS "costKobo",
+        operation_id AS "operationId",state,created_at AS "createdAt"
+        FROM security.whatsapp_purchase_approvals
+        WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3
+        ORDER BY (state IN ('requested','pending')) DESC,created_at DESC LIMIT 30`,[a.tenantId,a.userId,threadId]);
+      const unresolved=await input.pool.query(`SELECT 1 FROM security.whatsapp_purchase_approvals
+        WHERE tenant_id=$1 AND user_id=$2 AND state IN ('requested','pending') LIMIT 1`,[a.tenantId,a.userId]);
+      return {purchases:recent.rows,accountHasUnresolved:unresolved.rows.length>0};
+    }catch(e){return deny(e,r);}
+  });
+  app.get('/v1/whatsapp/link/data/status',{schema:{querystring:Type.Object({threadId:uuid,
+    idempotencyKey:Type.String({minLength:16,maxLength:100})},{additionalProperties:false})}},async(q,r)=>{
+    r.header('cache-control','private, no-store');
+    try{
+      const a=await actor(q.headers.authorization);const {threadId,idempotencyKey}=q.query as {threadId:string;idempotencyKey:string};
+      await linked(a,threadId,'transaction_status');
+      const approval=await input.pool.query(`SELECT operation_id,reviewed_cost_kobo,bundle_id,version,recipient_phone FROM security.whatsapp_purchase_approvals
+        WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4`,[a.tenantId,a.userId,threadId,idempotencyKey]);
+      const record=approval.rows[0];
+      if(!record){r.code(404);return {error:'purchase_not_found'};}
+      // Always bind status and receipts to the original account-scoped
+      // canonical operation and its reviewed intent, even if an operation_id
+      // was previously persisted. An unrelated purchase must not satisfy this approval.
+      let original:Awaited<ReturnType<typeof service.readOriginal>>;
+      try{original=await service.readOriginal(a,idempotencyKey);}
+      catch(e){
+        if(!record.operation_id&&e instanceof Error&&e.message==='data_redemption_not_found')
+          return {operationId:null,state:'requested',costKobo:Number(record.reviewed_cost_kobo)};
+        throw e;
+      }
+      if((record.operation_id&&record.operation_id!==original.operationId)||
+        String(record.bundle_id)!==original.bundleId||String(record.version)!==original.version||
+        normalizeNigerianMobile(String(record.recipient_phone))!==original.recipientPhone||
+        Number(record.reviewed_cost_kobo)!==original.costKobo)throw Error('purchase_conflict');
+      const operationId=original.operationId;
+      const result=await service.reconcile(a,operationId);
+      await input.pool.query(`UPDATE security.whatsapp_purchase_approvals SET state=$5,operation_id=$6
+        WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4`,[a.tenantId,a.userId,threadId,idempotencyKey,result.state,operationId]);
+      if(result.state==='delivered')await queueReceipt(a,{threadId,idempotencyKey,
+        bundleId:String(approval.rows[0]!.bundle_id),recipientPhone:String(approval.rows[0]!.recipient_phone),
+        reviewedCostKobo:Number(approval.rows[0]!.reviewed_cost_kobo)},operationId);
+      return {operationId,state:result.state,costKobo:Number(approval.rows[0]?.reviewed_cost_kobo)};
+    }catch(e){return deny(e,r);}
+  });
+}
+}),
+    reviewedCostKobo:Type.Integer({minimum:1,maximum:2_000_000}),confirmed:Type.Literal(true)},
+    {additionalProperties:false})}},async(q,r)=>{
+    r.header('cache-control','private, no-store');
+    try{
+      const a=await actor(q.headers.authorization,true);
+      const b=q.body as {threadId:string;idempotencyKey:string;reviewedCostKobo:number;confirmed:true};
+      await linked(a,b.threadId,'data_purchase');
+      await linked(a,b.threadId,'transaction_status');
+      const approval=await input.pool.query(`SELECT bundle_id,version,recipient_phone,reviewed_cost_kobo,state,operation_id
+        FROM security.whatsapp_purchase_approvals
+        WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4`,
+        [a.tenantId,a.userId,b.threadId,b.idempotencyKey]);
+      const record=approval.rows[0];
+      if(!record){r.code(404);return {error:'purchase_not_found'};}
+      if(record.state!=='requested'||record.operation_id||Number(record.reviewed_cost_kobo)!==b.reviewedCostKobo)
+        throw Error('purchase_conflict');
+      // The canonical service rechecks current price and uses its original
+      // account-scoped idempotency key even if another request has admitted it.
+      // Only the atomic-admission production path may resume an unknown outcome.
+      if(!input.purchases.service.admit)throw Error('whatsapp_data_unavailable');
+      return await finishPurchase(a,{threadId:b.threadId,idempotencyKey:b.idempotencyKey,
+        bundleId:String(record.bundle_id),version:String(record.version),recipientPhone:String(record.recipient_phone),
+        reviewedCostKobo:b.reviewedCostKobo});
     }catch(e){return deny(e,r);}
   });
   // Recovery is account-scoped and survives a browser reload. Never expose full
