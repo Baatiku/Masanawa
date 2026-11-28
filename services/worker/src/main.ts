@@ -1,5 +1,6 @@
 import {createNewsFeedPoller} from './jobs/home_feed/news_import.js';
 import {createAiEditorialRepository} from "@masanawa/postgres";
+import {createEditorialGenerator} from "./jobs/home_feed/ai_editorial_generator.js";
 import {createWhatsAppWorker} from './jobs/whatsapp.js';
 import {createWhatsAppMemoryWorker} from './jobs/whatsapp_memory.js';
 import {createLinkedDeviceManager} from './jobs/whatsapp_linked.js';
@@ -209,7 +210,11 @@ export async function startWorkerService(
     });
     if(newsTenantId&&newsEnabled){
       const editorial=createAiEditorialRepository(database.pool);
-      aiEditorial=createJobScheduler({runOnce:()=>editorial.assess(newsTenantId),enabled:()=>!drain.isDraining(),
+      const generator=createEditorialGenerator(env);
+      aiEditorial=createJobScheduler({runOnce:async()=>{
+        await editorial.assess(newsTenantId);
+        if(generator&&!drain.isDraining())await editorial.generateOne(newsTenantId,generator.model,generator.generate);
+      },enabled:()=>!drain.isDraining(),
         intervalMs:5*60_000,onError:()=>process.stderr.write(JSON.stringify({event:"ai_editorial.assess_retry",reason:"database_unavailable"})+"\n")});
     }
     // Durable scheduled posts use the canonical feed editorial CAS and audit.
