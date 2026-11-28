@@ -185,6 +185,7 @@ export function createWhatsAppWorker(input:Input){
         }catch{/* Text remains authoritative and does not wait for a voice retry. */}
       }
     }
+    const checkpoint=source.remember_context&&mode==='authoritative_text'?taskCheckpoint(task,actual):null;
     // Independent switches can emit text, voice or both without replaying a
     // particular media kind on generation retries.
     await input.pool.query(`WITH outbound AS (
@@ -197,7 +198,7 @@ export function createWhatsAppWorker(input:Input){
       SELECT $1,$3,message_id,'send' FROM outbound ON CONFLICT DO NOTHING RETURNING job_id
     ) UPDATE security.whatsapp_jobs SET state='completed',claimed_at=NULL WHERE job_id=$6 AND state='claimed'`,[
       source.tenant_id,source.thread_id,source.channel_id,actual,source.message_id,source.job_id,
-      [...(mode==='authoritative_text'?(audio?['text','audio']:['text']):source.voice_replies&&input.sendVoice?['text','audio']:(source.text_replies?['text']:[]))],audio,audioBody,source.remember_context&&mode==='authoritative_text'?JSON.stringify(taskCheckpoint(task,actual)):null,
+      [...(mode==='authoritative_text'?(audio?['text','audio']:['text']):source.voice_replies&&input.sendVoice?['text','audio']:(source.text_replies?['text']:[]))],audio,audioBody,checkpoint?JSON.stringify(checkpoint):null,
     ]);
     if(source.reply_mode==='away'&&(!source.last_away_notice_at||
       Date.now()-new Date(source.last_away_notice_at).getTime()>6*3600*1000))await input.pool.query(`UPDATE security.whatsapp_threads
@@ -413,7 +414,8 @@ export function createWhatsAppWorker(input:Input){
         await enqueueReply(row,menu,'authoritative_text');return;
       }
       if(intent==='news'&&canReadNews){
-        await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),requestedNewsState(body),call),'authoritative_text',{kind:'news',...(requestedNewsState(body)?{state:requestedNewsState(body)}:{})});return;
+        const state=requestedNewsState(body);
+        await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),state,call),'authoritative_text',{kind:'news',...(state?{state}:{})});return;
       }
       if(intent==='unsupported'){
         await enqueueReply(row,ha?'Ba a kunna wannan aikin a wannan lambar WhatsApp ba. Ba zan iya gudanar da shi a nan ba.':'That service is not enabled on this WhatsApp number. I cannot carry out that action here.','authoritative_text');return;

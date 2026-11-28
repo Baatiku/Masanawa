@@ -54,6 +54,7 @@ export function recentServiceTasks(rows:readonly HistoryRow[],scopes:Scopes):Ser
  for(const row of rows.slice(0,40)){
   const stored=checkedServiceTask(row.service_task);
   if(stored){if(permitted(stored,scopes)&&!result.some(t=>t.kind===stored.kind))result.push(stored);continue;}
+  if(row.service_task!=null)continue;
   if(typeof row.body!=='string'||typeof row.source_body!=='string')continue;
   if(scopes.news&&!result.some(t=>t.kind==='news')){
    const header=row.body.match(/^Citizenvoice News · (Nigeria|[A-Z-]+)\n\n/);
