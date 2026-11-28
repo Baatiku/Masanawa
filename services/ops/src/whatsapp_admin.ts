@@ -127,7 +127,13 @@ export function createWhatsAppAdmin(input:Input){
         a.number_purpose AS "numberPurpose"
         FROM security.whatsapp_channels c JOIN security.whatsapp_assistants a USING(tenant_id,channel_id)
         WHERE c.tenant_id=$1 AND c.call_target_channel_id IS NULL ORDER BY c.created_at DESC LIMIT 100`,[actor.tenantId]);
-      return {channels:rows.rows,linkedDeviceConfigured:configured(),qrPairingSupported:true,
+      const includes=(suffix:string,id:string)=>(input.env['MASANAWA_CITIZENVOICE_WHATSAPP_'+suffix+'_CHANNELS']??'').split(',').map(x=>x.trim()).includes(id);
+      const channels=rows.rows.map(row=>{
+        const id=String(row.channelId),pilot=row.numberPurpose==='service'&&includes('PILOT',id);
+        return {...row,serviceScopes:{pilot,civic:pilot&&includes('CIVIC',id),forum:pilot&&includes('FORUM',id),
+          wallet:pilot&&includes('WALLET',id),digests:pilot&&includes('DIGEST',id)}};
+      });
+      return {channels,linkedDeviceConfigured:configured(),qrPairingSupported:true,
         onboarding:'Scan the QR using WhatsApp → Linked Devices → Link a device. Private session credentials persist encrypted in PostgreSQL; account restrictions and unlinking remain controlled by WhatsApp.'};
     },
     async start(auth:string|undefined){
@@ -443,7 +449,10 @@ export function createWhatsAppAdmin(input:Input){
           WHERE latest.tenant_id=$1 AND latest.channel_id=$2 AND latest.last_error_code IS NOT NULL
           ORDER BY latest.created_at DESC LIMIT 1) AS "lastJobError"
         FROM security.whatsapp_jobs WHERE tenant_id=$1 AND channel_id=$2`,[actor.tenantId,id]);
-      return {...result.rows[0],...jobs.rows[0],costsVerified:false,salesVerified:true,
+      const subscriptions=await input.pool.query(`SELECT count(*) FILTER(WHERE enabled AND kind='news')::int AS "newsSubscriptions",
+        count(*) FILTER(WHERE enabled AND kind='forum')::int AS "forumSubscriptions"
+        FROM security.whatsapp_digest_subscriptions WHERE tenant_id=$1 AND channel_id=$2`,[actor.tenantId,id]);
+      return {...result.rows[0],...jobs.rows[0],...subscriptions.rows[0],costsVerified:false,salesVerified:true,
         providerBilling:'Linked-device transport has no Meta Cloud API billing feed',
         dataSales:data.rows,deliveredOrders:sales.rows[0]?.deliveredOrders??0,
         deliveredSalesKobo:Number(sales.rows[0]?.deliveredSalesKobo??0)};
