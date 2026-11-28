@@ -16,14 +16,14 @@ export function digestAllowed(ctx:Context,env:Env,kind:Kind):boolean{
 }
 export function digestCommand(text:string):Command|null{
  const s=text.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
- if(/^(?:subscriptions|my subscriptions|digest settings)$/.test(s))return {action:'list'};
- const off=s.match(/^(?:unsubscribe|stop updates|stop)(?: (news|forum|all))?$/);
- if(off)return {action:'unsubscribe',kind:off[1]==='news'?'news':off[1]==='forum'?'forum':'all'};
- if(s==='subscribe news'||s==='subscribe news nigeria')return {action:'subscribe',kind:'news',scope:'national'};
- const news=s.match(/^subscribe news ([a-z -]+)$/);
+ if(/^(?:subscriptions|my subscriptions|digest settings|rajistar bayanai na)$/.test(s))return {action:'list'};
+ const off=s.match(/^(?:unsubscribe|stop updates|stop)(?: (news|forum|all))?$/)??s.match(/^dakatar da (labarai|forum|dukkan bayanai)$/);
+ if(off)return {action:'unsubscribe',kind:off[1]==='news'||off[1]==='labarai'?'news':off[1]==='forum'?'forum':'all'};
+ if(s==='subscribe news'||s==='subscribe news nigeria'||s==='karɓi labarai kullum'||s==='karbi labarai kullum')return {action:'subscribe',kind:'news',scope:'national'};
+ const news=s.match(/^subscribe news ([a-z -]+)$/)??s.match(/^kar[ɓb]i labaran ([a-z -]+) kullum$/);
  if(news){const value=news[1]!.replace(/ /g,'-'),state=requestedNewsState(value);
   if(state&&(value===state||(value==='abuja'&&state==='fct')))return {action:'subscribe',kind:'news',scope:state};}
- const forum=s.match(/^subscribe forum ([a-z]+)$/),selector=forum?forumSelector('forum '+forum[1]):null;
+ const forum=s.match(/^subscribe forum ([a-z]+)$/)??s.match(/^kar[ɓb]i bayanan forum ([a-z]+) kullum$/),selector=forum?forumSelector('forum '+forum[1]):null;
  if(selector?.kind==='topics')return {action:'subscribe',kind:'forum',scope:selector.room};
  return null;
 }
@@ -76,7 +76,7 @@ export async function verifyDigest(pool:Pick<Pool,'query'>,env:Env,ctx:Context,s
  const r=await pool.query("SELECT 1 FROM security.whatsapp_digest_subscriptions s "+joinSql+
   " WHERE s.tenant_id=$1 AND s.channel_id=$2 AND s.thread_id=$3 AND s.kind=$4 AND s.consent_message_id=$5 AND s.enabled AND "+allowedSql+
   " AND to_char(clock_timestamp() AT TIME ZONE 'Africa/Lagos','YYYY-MM-DD')=$6 AND (clock_timestamp() AT TIME ZONE 'Africa/Lagos')::time BETWEEN time '09:00' AND time '10:00'"+
-  " AND NOT EXISTS(SELECT 1 FROM security.whatsapp_messages m WHERE m.tenant_id=s.tenant_id AND m.channel_id=s.channel_id AND m.thread_id=s.thread_id AND m.direction='inbound' AND m.created_at>=s.consent_at AND m.kind='text' AND lower(trim(m.body)) ~ ('^(unsubscribe|stop updates|stop)( (all|'||s.kind||'))?[.!?]*$'))",
+  " AND NOT EXISTS(SELECT 1 FROM security.whatsapp_messages m WHERE m.tenant_id=s.tenant_id AND m.channel_id=s.channel_id AND m.thread_id=s.thread_id AND m.direction='inbound' AND m.created_at>=s.consent_at AND m.kind='text' AND lower(trim(m.body)) ~ ('^((unsubscribe|stop updates|stop)( (all|'||s.kind||'))?|dakatar da (dukkan bayanai|'||CASE WHEN s.kind='news' THEN 'labarai' ELSE 'forum' END||'))[.!?]*$'))",
   [subject.tenantId,ctx.channelId,subject.threadId,m[1],m[2],m[3]]);
  return r.rows.length>0;
 }

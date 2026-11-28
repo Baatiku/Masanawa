@@ -12,6 +12,11 @@ export function civicGuidanceSelector(message:string):Selector|null{
  if(exact){const id=exact[1]!;if(id==='rights')return {room:'rights'};
   return new Set('life dignity liberty hearing privacy belief expression assembly movement equality property enforce arrest police-complaint tenancy employment bank consumer electricity education health telecom data enterprise cac nin products roads nhrc cbn cac-business-registration cac-company-incorporation cac-helpdesk fccpc-complaint-process fccpc-complaint-fee fccpc-remedies cbn-bank-escalation cbn-customer-rights nhrc-submit nerc-escalation ndpc-data-access nimc-enrolment-overview nimc-self-service-modification nafdac-product-complaint nafdac-adverse-reaction frsc-licence-first frsc-licence-renewal frsc-capture-centre'.split(' ')).has(id)?{article:id}:null;}
  const state=requestedNewsState(s),local=state?{state}:{};
+ if(/(?:^|\s)(?:ha[ƙk][ƙk]in masu haya|ha[ƙk][ƙk]in mai haya|ha[ƙk][ƙk]o[ƙk]in masu haya)(?:\s|[.!?]|$)/i.test(s))return {article:'tenancy',...local};
+ if(/(?:^|\s)(?:ha[ƙk][ƙk]o[ƙk]ina|sanin ha[ƙk][ƙk]o[ƙk]i|ha[ƙk][ƙk]o[ƙk]in [ɗd]an [ƙk]asa)(?:\s|[.!?]|$)/i.test(s))return {room:'rights',...local};
+ if(/(?:^|\s)(?:gyara|canza)\s+(?:lambar )?nin\b/i.test(s))return {article:'nimc-self-service-modification',...local};
+ if(/(?:^|\s)(?:yin rajistar|yi rajistar|samun)\s+(?:lambar )?nin\b/i.test(s))return {article:'nimc-enrolment-overview',...local};
+ if(/(?:^|\s)(?:rajistar kasuwanci|yi rajistar kasuwanci)(?:\s|[.!?]|$)/i.test(s))return {article:'cac-business-registration',...local};
  if(/\b(?:register|registration)\b.*\bbusiness name\b|\bbusiness name\b.*\b(?:register|registration)\b/.test(s))return {article:'cac-business-registration',...local};
  if(/\b(?:incorporate|incorporation)\b.*\bcompany\b|\bregister (?:a |my )?company\b/.test(s))return {article:'cac-company-incorporation',...local};
  if(/\b(?:renew|replace|renewal)\b.*\b(?:driver.?s? licen[cs]e|driving licen[cs]e)\b/.test(s))return {article:'frsc-licence-renewal',...local};

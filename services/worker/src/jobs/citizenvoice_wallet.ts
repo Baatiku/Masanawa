@@ -4,10 +4,13 @@ type Env=Parameters<typeof isCitizenvoicePilot>[1];
 export type WalletAction='send'|'request'|'activity'|'airtime'|'utility';
 export function walletAction(text:string):WalletAction|null{
  const s=text.trim().toLowerCase();
+ if(/^(?:resume (?:my )?(?:transfer|money transfer)|continue (?:my )?(?:transfer|money transfer)|ci gaba da aika ku[ɗd]i)[.!?]*$/.test(s))return 'send';
+ if(/^(?:resume (?:my )?(?:bill|utility payment)|continue (?:my )?bill payment|ci gaba da biyan ku[ɗd]in wuta)[.!?]*$/.test(s))return 'utility';
+ if(/^(?:resume (?:my )?airtime purchase|ci gaba da sayen katin waya)[.!?]*$/.test(s))return 'airtime';
  if(/\b(?:buy|purchase|recharge|top up)\b[^.!?\n]{0,50}\bairtime\b|\b(?:sayi|saya)\b[^.!?\n]{0,30}\bkatin waya\b/i.test(s))return 'airtime';
  if(/\bpay\b[^.!?\n]{0,60}\b(?:bill|electricity|utility)\b|\bbiya\b[^.!?\n]{0,35}\b(?:kuɗin|kudin) wuta\b/i.test(s))return 'utility';
- if(/\b(?:request|ask for)\s+(?:money|funds|payment)\b|\b(?:request money|money request)\b/.test(s))return 'request';
- if(/^(?:wallet activity|wallet history|transaction history|check my transfer|transfer status)[.!?]*$/.test(s))return 'activity';
+ if(/^(?:nemi ku[ɗd]i|neman ku[ɗd]i)[.!?]*$/.test(s)||/\b(?:request|ask for)\s+(?:money|funds|payment)\b|\b(?:request money|money request)\b/.test(s))return 'request';
+ if(/^(?:wallet activity|wallet history|transaction history|check my transfer|transfer status|duba tarihin ciniki|duba rasit)[.!?]*$/.test(s))return 'activity';
  if(/\b(?:send|transfer)\s+(?:(?:me|him|her|them)\s+)?(?:money\b|funds\b|cash\b|₦|NGN\b|(?:[0-9][0-9,.]*\s*)(?:naira\b|to\b|NGN\b))/i.test(s)||
  /\b(?:send|transfer)\b[^.!?\n]{0,50}(?:₦\s*[0-9]|[0-9][0-9,.]*\s*(?:naira|NGN)\b)/i.test(s)||/\b(?:aika|tura)\b[^.!?\n]{0,35}\bku[ɗd]i\b/i.test(s))return 'send';
  return null;

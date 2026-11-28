@@ -10,14 +10,14 @@ export function canReadForum(ctx:Context,env:Env):boolean{
 }
 export function forumSelector(message:string):Selector|null{
  const s=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
- if(/^(?:forum rooms|list forum rooms|show forum rooms|public forum rooms)$/.test(s))return {kind:'rooms'};
- const m=s.match(/^(?:forum|forum updates|forum topics|latest forum topics|latest forum updates)\s+(?:in |for )?([a-z]+)$/)??s.match(/^([a-z]+)\s+forum(?: updates| topics)?$/);
+ if(/^(?:forum rooms|list forum rooms|show forum rooms|public forum rooms|dakunan forum)$/.test(s))return {kind:'rooms'};
+ const m=s.match(/^(?:forum|forum updates|forum topics|latest forum topics|latest forum updates)\s+(?:in |for )?([a-z]+)$/)??s.match(/^([a-z]+)\s+forum(?: updates| topics)?$/)??s.match(/^bayanan forum ([a-z]+)$/);
  const room=rooms.find(x=>x===m?.[1]);
  return room?{kind:'topics',room}:null;
 }
 export function forumParticipationSelector(message:string):{room:Room}|null{
  const s=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
- const m=s.match(/^(?:create (?:a )?topic|post|start (?:a )?discussion) (?:in|on) (?:the )?([a-z]+)(?: forum)?$/);
+ const m=s.match(/^(?:create (?:a )?topic|post|start (?:a )?discussion) (?:in|on) (?:the )?([a-z]+)(?: forum)?$/)??s.match(/^rubuta sabon batu a (?:forum )?([a-z]+)$/);
  const room=rooms.find(x=>x===m?.[1]);return room?{room}:null;
 }
 export function canOpenForumComposer(ctx:Context,env:Env):boolean{

@@ -42,7 +42,7 @@ export function wantsData(text:string):boolean{
  if(/\b(?:personal|private|customer|user|health|medical|research|financial|mobile app|public|sensitive)\s+data\b|\bdata\s+(?:privacy|protection|breach|security|analysis|collection|processing|storage|sharing)\b/i.test(s))return false;
  return /\b(?:buy|purchase|recharge|get|need|want|subscribe|top up)\b[^.!?\n]{0,70}\bdata\b/i.test(s)||
   /\bdata (?:bundles|plans|packages|purchase)\b/i.test(s)||
-  /(?:sayen data|siyan data|tsarin data|saya min data)/i.test(s);
+  /(?:sayen data|siyan data|tsarin data|saya min data|sayi data|saya data)/i.test(s);
 }
 export function wantsAccountRegistration(text:string):boolean{
  const s=text.trim();
@@ -54,7 +54,7 @@ export function wantsAccountRegistration(text:string):boolean{
 export function wantsAccountLink(text:string):boolean{
  const s=text.trim();
  if(/\b(?:bank|banking|cac|business|company|corporate|email|facebook|google)\b/i.test(s)&&!/\b(?:citizenvoice|chatmeup|masanawa)\b/i.test(s))return false;
- return /^link(?:\s+account)?[.!?]*$/i.test(s)||
+ return /^(?:ha[ɗd]a (?:min )?asusuna|ha[ɗd]a asusun citizenvoice|link(?:\s+account)?)[.!?]*$/i.test(s)||
   /\b(?:link|connect)\s+(?:my |this )?(?:citizenvoice |chatmeup |masanawa |whatsapp )?account\b/i.test(s);
 }
 export function citizenvoiceIntent(text:string):'menu'|'news'|'unsupported'|'none'{
@@ -85,7 +85,7 @@ export function hasDeliveredNewsContext(previous:unknown):boolean{
 }
 export function citizenvoiceReplyLanguage(configured:string,text:string):'en'|'ha'{
  if(configured==='ha'||configured==='en')return configured;
- return /(?:^|\s)(?:labarai|labaran|taimako|ayyuka|sannu|ku[ɗd]i|me za|fa)(?:\s|[.!?]|$)/iu.test(text.trim())?'ha':'en';
+ return /(?:^|\s)(?:labarai|labaran|taimako|ayyuka|ayyukana|sannu|ku[ɗd]i|ku[ɗd]in|me za|fa|ha[ƙk][ƙk]o[ƙk]i|rajista|aika|tura|sayi|saya|biya|duba|ha[ɗd]a|dakatar|kar[ɓb]a|kar[ɓb]i|ci gaba|rasit)(?:\s|[.!?]|$)/iu.test(text.trim())?'ha':'en';
 }
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 function line(v:unknown,max:number):string{
