@@ -5,7 +5,7 @@ export function createContentAdmin(input:{pool:Pool;feed:Pick<PgHomeFeedReposito
  const editorial=createAiEditorialRepository(input.pool);
  const guard=async<T>(run:()=>Promise<T>)=>{try{return await run();}catch(e){if(e instanceof AiEditorialConflict)throw new PersonaAdminError(409,"ai_editorial_revision_or_source_changed");throw e;}};
  return{
- async editorialQueue(auth:string|undefined){const actor=await input.authorize({authorizationHeader:auth,capability:"moderation.read"});return {policy:await editorial.policy(actor.tenantId),items:await editorial.queue(actor.tenantId)};},
+ async editorialQueue(auth:string|undefined,filter:{state?:Parameters<typeof editorial.queue>[1];offset?:number}={}){const actor=await input.authorize({authorizationHeader:auth,capability:"moderation.read"});const rows=await editorial.queue(actor.tenantId,filter.state??"all",filter.offset??0);return {policy:await editorial.policy(actor.tenantId),items:rows.slice(0,40),hasMore:rows.length>40};},
  async editorialPolicy(auth:string|undefined,p:{enabled:boolean;revision:number}){const actor=await input.authorize({authorizationHeader:auth,capability:"news.write"});return guard(()=>editorial.setPolicy(actor.tenantId,actor.actorId,p.enabled,p.revision));},
  async editorialReview(auth:string|undefined,p:Parameters<typeof editorial.review>[2]){const actor=await input.authorize({authorizationHeader:auth,capability:"moderation.write"});return guard(()=>editorial.review(actor.tenantId,actor.actorId,p));},
  async publisher(auth:string|undefined,p:{publisherId:string;state:'pending'|'approved'|'suspended';rightsBasis:string;rightsUntil:string|null;reason:string;expectedRevision:number}){
