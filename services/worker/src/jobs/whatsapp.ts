@@ -9,7 +9,7 @@ import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
 import {forumReplyCommand,canSubmitForumReply,submitForumReply} from './citizenvoice_forum_reply.js';
 import {matchesPublicNarration,publicNarrationScript} from './citizenvoice_narration.js';
 import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
-import {recentServiceTasks,serviceTaskCommand} from './citizenvoice_tasks.js';
+import {recentServiceTasks,serviceTaskCommand,taskCheckpoint,type ServiceTask} from './citizenvoice_tasks.js';
 import {canReadForum,forumSelector,getForum,forumParticipationSelector,canOpenForumComposer,forumComposerLink} from './citizenvoice_forum.js';
 import {canHandoffWallet,walletAction,walletHandoff} from './citizenvoice_wallet.js';
 import {changeDigest,digestAllowed,digestChannels,digestCommand,listDigests,queueDailyDigests,verifyDigest} from './citizenvoice_digest.js';
@@ -128,7 +128,7 @@ export function createWhatsAppWorker(input:Input){
         CASE WHEN $2='live_quota' THEN 300 ELSE 35 END)*LEAST(attempts,12)*interval '1 second'
       WHERE job_id=$1 AND state='claimed'`,[source.job_id,code]);
   }
-  async function enqueueReply(source:Row,text:string,mode:'scripted'|'assistant'|'authoritative_text'='scripted'){
+  async function enqueueReply(source:Row,text:string,mode:'scripted'|'assistant'|'authoritative_text'='scripted',task?:ServiceTask){
     // The model composes one coherent response. Never prepend a second greeting,
     // a fixed absence announcement or unsolicited business registration link.
     let actual=text.trim().slice(0,4000),audio:Buffer|null=null,audioBody:string|null=null;
@@ -188,8 +188,8 @@ export function createWhatsAppWorker(input:Input){
     // Independent switches can emit text, voice or both without replaying a
     // particular media kind on generation retries.
     await input.pool.query(`WITH outbound AS (
-      INSERT INTO security.whatsapp_messages(tenant_id,thread_id,channel_id,direction,kind,body,delivery_state,reply_to_message_id,media_payload_ciphertext)
-      SELECT $1,$2,$3,'outbound',kind,CASE WHEN kind='audio' THEN coalesce($9::text,$4) ELSE $4 END,'queued',$5,CASE WHEN kind='audio' THEN $8::bytea ELSE NULL END
+      INSERT INTO security.whatsapp_messages(tenant_id,thread_id,channel_id,direction,kind,body,delivery_state,reply_to_message_id,media_payload_ciphertext,service_task)
+      SELECT $1,$2,$3,'outbound',kind,CASE WHEN kind='audio' THEN coalesce($9::text,$4) ELSE $4 END,'queued',$5,CASE WHEN kind='audio' THEN $8::bytea ELSE NULL END,CASE WHEN kind='text' THEN $10::jsonb ELSE NULL END
       FROM unnest($7::text[]) AS kind
       ON CONFLICT(reply_to_message_id,kind) WHERE reply_to_message_id IS NOT NULL DO NOTHING RETURNING message_id
     ), queued AS (
@@ -197,7 +197,7 @@ export function createWhatsAppWorker(input:Input){
       SELECT $1,$3,message_id,'send' FROM outbound ON CONFLICT DO NOTHING RETURNING job_id
     ) UPDATE security.whatsapp_jobs SET state='completed',claimed_at=NULL WHERE job_id=$6 AND state='claimed'`,[
       source.tenant_id,source.thread_id,source.channel_id,actual,source.message_id,source.job_id,
-      [...(mode==='authoritative_text'?(audio?['text','audio']:['text']):source.voice_replies&&input.sendVoice?['text','audio']:(source.text_replies?['text']:[]))],audio,audioBody,
+      [...(mode==='authoritative_text'?(audio?['text','audio']:['text']):source.voice_replies&&input.sendVoice?['text','audio']:(source.text_replies?['text']:[]))],audio,audioBody,source.remember_context&&mode==='authoritative_text'?JSON.stringify(taskCheckpoint(task,actual)):null,
     ]);
     if(source.reply_mode==='away'&&(!source.last_away_notice_at||
       Date.now()-new Date(source.last_away_notice_at).getTime()>6*3600*1000))await input.pool.query(`UPDATE security.whatsapp_threads
@@ -318,7 +318,7 @@ export function createWhatsAppWorker(input:Input){
     const serviceContext={channelId:row.channel_id,numberPurpose:row.number_purpose,roleLevel:row.role_level,permissions:row.permissions};
     const pilot=isCitizenvoicePilot(serviceContext,input.env);
     const serviceHa=citizenvoiceReplyLanguage(row.language,body)==='ha';
-    const secureReply=(text:string)=>enqueueReply(row,text,pilot?'authoritative_text':'scripted');
+    const secureReply=(text:string,task?:ServiceTask)=>enqueueReply(row,text,pilot?'authoritative_text':'scripted',task);
     if(pilot){
       let intent=citizenvoiceIntent(body);
       const skills=availableCitizenvoiceSkills(serviceContext,input.env);
@@ -326,6 +326,7 @@ export function createWhatsAppWorker(input:Input){
       const canReadNews=skills.some(s=>s.id==='news');
       const canReadCivic=canReadCivicGuidance(serviceContext,input.env);
       const canReadPublicForum=canReadForum(serviceContext,input.env);
+      const canWallet=skills.some(s=>s.id==='wallet'),canBills=skills.some(s=>s.id==='bills'),canRecoverData=skills.some(s=>s.id==='receipts');
       const canSubscribeNews=digestAllowed(serviceContext,input.env,'news'),canSubscribeForum=digestAllowed(serviceContext,input.env,'forum');
       const subscription=row.message_kind==='text'?digestCommand(body):null;
       if(subscription&&(canSubscribeNews||canSubscribeForum)){
@@ -355,42 +356,45 @@ export function createWhatsAppWorker(input:Input){
       }
       const wallet=walletAction(body);
       if(wallet&&!canHandoffWallet(serviceContext,input.env,wallet)){await enqueueReply(row,ha?'Ba a kunna wannan aikin a wannan lambar WhatsApp ba.':'That wallet service is not enabled on this number.','authoritative_text');return;}
-      if(wallet&&canHandoffWallet(serviceContext,input.env,wallet)){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),wallet,ha),'authoritative_text');return;}
+      if(wallet&&canHandoffWallet(serviceContext,input.env,wallet)){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),wallet,ha),'authoritative_text',{kind:'wallet',action:wallet});return;}
       const compose=forumParticipationSelector(body);
       if(compose&&canOpenForumComposer(serviceContext,input.env)){await enqueueReply(row,forumComposerLink(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),compose,ha),'authoritative_text');return;}
       const forum=forumSelector(body);
-      if(forum&&canReadPublicForum){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),forum,call),'authoritative_text');return;}
+      if(forum&&canReadPublicForum){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),forum,call),'authoritative_text',{kind:'forum',selector:forum});return;}
       if(/^(?:resume (?:my )?data purchase|continue (?:my )?data purchase|check data status|ci gaba da sayen data|duba matsayin sayen data)[.!?]*$/i.test(body.trim())){
         await enqueueReply(row,skills.some(s=>s.id==='receipts')?(ha?'Shiga asusunka domin duba ainihin cinikin da ka fara. Kada ka sake biyan kuɗi kafin ka tabbatar da matsayin cinikin farko. ':'Open your signed-in account to recover the original purchase. Do not start a replacement until its status is known. ')+publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)+'/whatsapp/link':(ha?'Ba a kunna duba cinikin data a wannan lamba ba.':'Data purchase recovery is not enabled on this number.'),'authoritative_text');return;
       }
       const taskCommand=serviceTaskCommand(body);
-      if(taskCommand&&(canReadNews||canReadCivic||canReadPublicForum)){
+      if(taskCommand&&(canReadNews||canReadCivic||canReadPublicForum||canWallet||canBills||canRecoverData)){
         if(!row.remember_context){await enqueueReply(row,ha?'Ba a kunna tarihin tattaunawa ba. Faɗi abin da kake so mu tattauna yanzu.':'Conversation memory is disabled. Tell me which service you need now.','authoritative_text');return;}
-        const history=await input.pool.query(`SELECT m.body,source.body AS source_body FROM security.whatsapp_messages m
+        const history=await input.pool.query(`SELECT m.body,source.body AS source_body,m.service_task FROM security.whatsapp_messages m
           JOIN security.whatsapp_messages source ON source.message_id=m.reply_to_message_id
             AND source.tenant_id=m.tenant_id AND source.channel_id=m.channel_id AND source.thread_id=m.thread_id
             AND source.direction='inbound'
           WHERE m.tenant_id=$1 AND m.thread_id=$2 AND m.channel_id=$3 AND m.direction='outbound' AND m.kind='text'
             AND m.delivery_state IN ('sent','delivered','read') AND m.created_at<$4
-            AND m.created_at>=$4::timestamptz-interval '24 hours'
-            AND (m.body LIKE 'Citizenvoice News · %' OR m.body LIKE 'Citizenvoice civic guidance%' OR m.body LIKE 'Citizenvoice Forum · %')
+            AND m.created_at>=$4::timestamptz-interval '7 days'
+            AND (m.service_task IS NOT NULL OR (m.created_at>=$4::timestamptz-interval '24 hours' AND (m.body LIKE 'Citizenvoice News · %' OR m.body LIKE 'Citizenvoice civic guidance%' OR m.body LIKE 'Citizenvoice Forum · %')))
           ORDER BY m.created_at DESC,m.message_id DESC LIMIT 40`,[row.tenant_id,row.thread_id,row.channel_id,row.inbound_created_at]);
-        const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic,forum:canReadPublicForum});
+        const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic,forum:canReadPublicForum,wallet:canWallet,bills:canBills,data:canRecoverData});
         if(taskCommand==='list'){
           const lines=tasks.map(task=>task.kind==='news'?(ha?'• Labarai: ':'• News: ')+(task.state?.toUpperCase()??'Nigeria')+(ha?' — ci gaba da labarai':' — resume news'):
+            task.kind==='wallet'?(ha?'• Ayyukan kuɗi — ci gaba da duba asusu':'• Wallet checkout — resume wallet'):
+            task.kind==='data'?(ha?'• Sayen data — ci gaba da sayen data':'• Data recovery — resume data purchase'):
             task.kind==='forum'?(ha?'• Forum — ci gaba da Forum':'• Forum — resume forum'):
             (ha?'• Bayanin haƙƙoƙi da ayyuka — ci gaba da bayani':'• Civic guidance — resume guide'));
-          await enqueueReply(row,lines.length?(ha?'Ayyukan da ka duba kwanan nan:\n':'Recently viewed services:\n')+lines.join('\n'):(ha?'Babu aikin da za a ci gaba da shi a cikin tarihin kwana ɗaya.':'No resumable information services in the last 24 hours.'),'authoritative_text');return;
+          await enqueueReply(row,lines.length?(ha?'Ayyukan da ka duba kwanan nan:\n':'Recently viewed services:\n')+lines.join('\n'):(ha?'Babu aikin da za a ci gaba da shi a cikin tarihin kwana ɗaya.':'No recently viewed resumable services.'),'authoritative_text');return;
         }
         const task=tasks.find(t=>t.kind===taskCommand);
-        if(task?.kind==='news'){await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.state,call),'authoritative_text');return;}
-        if(task?.kind==='forum'){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call),'authoritative_text');return;}
-        if(task?.kind==='civic'){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call),'authoritative_text');return;}
+        if(task?.kind==='wallet'&&canHandoffWallet(serviceContext,input.env,task.action)){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.action,ha),'authoritative_text',task);return;}
+        if(task?.kind==='news'){await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.state,call),'authoritative_text',task);return;}
+        if(task?.kind==='forum'){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call),'authoritative_text',task);return;}
+        if(task?.kind==='civic'){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call),'authoritative_text',task);return;}
         await enqueueReply(row,ha?'Ban samu aikin da za a ci gaba da shi ba. Faɗi abin da kake buƙata.':'I could not find a recent permitted request for that service. Tell me what you need.','authoritative_text');return;
       }
       if(intent==='none'&&canReadCivic){
         const selector=civicGuidanceSelector(body);
-        if(selector){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),selector,call),'authoritative_text');return;}
+        if(selector){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),selector,call),'authoritative_text',{kind:'civic',selector});return;}
       }
       if(intent==='none'&&canReadNews&&row.remember_context&&isNewsStateFollowup(body)){
         const previous=await input.pool.query(`SELECT body FROM security.whatsapp_messages
@@ -404,12 +408,12 @@ export function createWhatsAppWorker(input:Input){
         const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',forum_compose:'Rubuta sabon batu a Forum (create topic in CAC)',forum_reply:'Aika saƙonka guda ɗaya domin dubawa bayan izini (reply in CAC: saƙonka)',bills:'Sayen katin waya da biyan kuɗin wuta',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
-          (row.remember_context&&(canReadNews||canReadCivic||canReadPublicForum)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+
+          (row.remember_context&&(canReadNews||canReadCivic||canReadPublicForum||canWallet||canBills||canRecoverData)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+
           (ha?'\n\nFaɗa min abin da kake buƙata.':'\n\nTell me what you need in your own words.');
         await enqueueReply(row,menu,'authoritative_text');return;
       }
       if(intent==='news'&&canReadNews){
-        await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),requestedNewsState(body),call),'authoritative_text');return;
+        await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),requestedNewsState(body),call),'authoritative_text',{kind:'news',...(requestedNewsState(body)?{state:requestedNewsState(body)}:{})});return;
       }
       if(intent==='unsupported'){
         await enqueueReply(row,ha?'Ba a kunna wannan aikin a wannan lambar WhatsApp ba. Ba zan iya gudanar da shi a nan ba.':'That service is not enabled on this WhatsApp number. I cannot carry out that action here.','authoritative_text');return;
@@ -463,7 +467,7 @@ export function createWhatsAppWorker(input:Input){
           WHERE l.tenant_id=$1 AND l.thread_id=$2 AND l.revoked_at IS NULL`,[row.tenant_id,row.thread_id]);
         await secureReply(linked.rows.length?
           `You can buy verified MTN, Airtel, Glo and 9mobile data through this WhatsApp assistant. Open ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link in your authenticated Citizenvoice account, choose this conversation, select a live data plan and confirm the exact debit. Your receipt and transaction status will appear there and your receipt can be sent here.`:
-          `To purchase data securely, send LINK first and connect this chat to your signed-in Citizenvoice account at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link. Then select a verified data bundle, review the live price and approve the wallet debit.`);
+          `To purchase data securely, send LINK first and connect this chat to your signed-in Citizenvoice account at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link. Then select a verified data bundle, review the live price and approve the wallet debit.`,{kind:'data'});
       }else await secureReply('Data purchases are not authorized on this WhatsApp number. Please use your signed-in Citizenvoice account.');
       return;
     }

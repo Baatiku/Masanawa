@@ -23,3 +23,6 @@ ALTER TABLE security.whatsapp_access_grants ADD CONSTRAINT whatsapp_access_grant
 
 ALTER TABLE security.whatsapp_purchase_approvals DROP CONSTRAINT whatsapp_purchase_approvals_state_check;
 ALTER TABLE security.whatsapp_purchase_approvals ADD CONSTRAINT whatsapp_purchase_approvals_state_check CHECK(state IN ('requested','pending','delivered','failed','cancelled'));
+
+-- Persist only bounded typed service selectors on canonical delivered text.
+ALTER TABLE security.whatsapp_messages ADD COLUMN service_task jsonb CHECK(service_task IS NULL OR (direction='outbound' AND kind='text' AND jsonb_typeof(service_task)='object' AND octet_length(service_task::text)<=512));

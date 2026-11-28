@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {recentServiceTasks,serviceTaskCommand} from './citizenvoice_tasks.js';
+import {recentServiceTasks,serviceTaskCommand,taskCheckpoint,checkedServiceTask} from './citizenvoice_tasks.js';
 describe('Read-only service task resumption',()=>{
  it('recognizes explicit task commands without intercepting purchases or ordinary questions',()=>{
   expect(serviceTaskCommand('Resume news')).toBe('news');
@@ -31,4 +31,15 @@ describe('Read-only service task resumption',()=>{
     {body:'Citizenvoice civic guidance\n\nAnything',source_body:'guide private-token-123'},
     {body:'The news feed is temporarily unavailable.',source_body:'News'}],{news:true,civic:true})).toEqual([]);
  });
+});
+
+it('persists only bounded selectors and never restores financial authority',()=>{
+ const scopes={news:true,civic:true,forum:true,wallet:true,bills:false,data:true};
+ const rows=[{service_task:{kind:'wallet',action:'utility'}},{service_task:{kind:'wallet',action:'send'}},{service_task:{kind:'data'}},
+  {service_task:{kind:'civic',selector:{article:'tenancy',state:'kano'}}}];
+ expect(recentServiceTasks(rows,scopes)).toEqual([{kind:'wallet',action:'send'},{kind:'data'},{kind:'civic',selector:{article:'tenancy',state:'kano'}}]);
+ expect(checkedServiceTask({kind:'wallet',action:'send',amountKobo:100000})).toBeNull();
+ expect(checkedServiceTask({kind:'civic',selector:{article:'invalid'}})).toBeNull();
+ expect(taskCheckpoint({kind:'news',state:'kano'},'Feed unavailable')).toBeNull();
+ expect(taskCheckpoint({kind:'news',state:'kano'},'Citizenvoice News · KANO\n\nHeadline')).toEqual({kind:'news',state:'kano'});
 });
