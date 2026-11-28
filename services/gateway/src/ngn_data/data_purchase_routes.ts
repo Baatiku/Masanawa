@@ -21,6 +21,7 @@ export function registerNgnDataPurchaseRoutes(app:FastifyInstance,ports:NgnDataP
    if(e instanceof Error&&e.message.includes("insufficient")){reply.code(409);return {error:{code:"insufficient_balance"}};}
    if(e instanceof Error&&e.message==="invalid_idempotency"){reply.code(422);return {error:{code:"invalid_idempotency"}};}
    if(e instanceof Error&&e.message.includes("idempotency")){reply.code(409);return {error:{code:"conflicting_request"}};}
+   if(e instanceof Error&&e.message==="data_intent_cancelled"){reply.code(409);return {error:{code:"data_intent_cancelled"}};}
    if(e instanceof Error&&e.message==="price_changed"){reply.code(409);return {error:{code:"price_changed"}};}
    if(e instanceof Error&&e.message==="invalid_reviewed_price"){reply.code(422);return {error:{code:"invalid_reviewed_price"}};}
    reply.code(503);return {error:{code:"data_purchase_unavailable"}};

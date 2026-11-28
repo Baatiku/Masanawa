@@ -1,3 +1,5 @@
+import {parseApprovedBills} from './ngn_bills/service.js';
+import {createBillJournal} from './ngn_bills/journal.js';
 import {captureCivicAssessmentHistory} from './civic_rating_routes.js';
 import {callGreeting} from './ngn_calls/greeting.js';
 import {createNewsFeedPoller} from '@masanawa/postgres';
@@ -2299,13 +2301,27 @@ export async function startGatewayService(
         const spending=createNgnSpending(featurePool),journal=createNgnDataJournal(featurePool);
         return {authorize:ngnDataCatalogue.authorize,service:{approved:ngnDataCatalogue.approved,liveItems:ngnDataCatalogue.liveItems,reserve:spending.reserve,capture:spending.capture,release:spending.release,
           admit:(actor,entry,hash)=>withTransaction(featurePool,async client=>{
+            await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['ngn-spend:'+actor.tenantId+':'+entry.operationId]);
+            const cancelled=await client.query('SELECT 1 FROM gb_wallet.ngn_data_cancelled_intents WHERE tenant_id=$1 AND operation_id=$2',[actor.tenantId,entry.operationId]);
+            if(cancelled.rows.length)throw Error('data_intent_cancelled');
             await createNgnSpending(featurePool,client).reserve({...actor,operationId:entry.operationId,idempotencyKey:entry.operationId,purpose:'data',amountKobo:entry.costKobo});
             return createNgnDataJournal(featurePool,client).claim(actor,entry,hash);
           }),claim:journal.claim,read:journal.read,resolve:journal.resolve,pay:(input:Parameters<typeof flutterwaveBills.createPayment>[0])=>flutterwaveBills.createPayment(input),status:(reference:string)=>flutterwaveBills.getStatus(reference)}};
       })():undefined);
     if(ngnActivation.purchases&&!ngnDataPurchases)
       throw new TypeError('NGN Buy Data purchase enabled without its qualified provider and durable ledger');
+    const ngnBills:GatewayAppOptions['ngnBills']=options.appOptions?.ngnBills??(
+      env.MASANAWA_NGN_BILLS_ENABLED==='true'?(()=>{
+        if(!directNgnWallet||!featurePool||!customerAuth||!flutterwaveBills||!mbSendReviewSecret||Buffer.byteLength(mbSendReviewSecret)<32)
+          throw new Error('NGN bills require qualified provider, authenticated customer sessions and canonical wallet');
+        const approved=parseApprovedBills(env.MASANAWA_NGN_BILL_APPROVALS_JSON??'');
+        return {authorize:directNgnWallet.authorize,beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header}),
+          service:{approved,secret:mbSendReviewSecret,refundEnabled:env.MASANAWA_NGN_BILL_REFUNDS_ENABLED==='true',...createBillJournal(featurePool),
+            items:(biller:string)=>flutterwaveBills.listItems(biller),validate:(item:string,customer:string)=>flutterwaveBills.validateCustomer(item,customer),
+            pay:(input:Parameters<typeof flutterwaveBills.createPayment>[0])=>flutterwaveBills.createPayment(input),status:(id:string)=>flutterwaveBills.getStatus(id)}};
+      })():undefined);
     app = appFactory({
+      ...(ngnBills?{ngnBills}:{}),
       ...(status ? {status} : {}),
       ...(masana ? {masana} : {}),
       ...(masanaInbox ? {masanaInbox} : {}),
@@ -2317,6 +2333,7 @@ export async function startGatewayService(
       ...(composedBrowserPush?{browserPush:composedBrowserPush}:{}),...(composedCustomerMemory?{customerMemory:composedCustomerMemory}:{}),...(composedMessageControls?{messageControls:composedMessageControls}:{}),
       ...(directNgnWallet?{directNgnWallet}:{}),...(ngnSendReview?{ngnSendReview}:{}),...(ngnRequests?{ngnRequests}:{}),...(ngnCalls?{ngnCalls}:{}),...(ngnRelay?{ngnCallRelay:ngnRelay}:{}),...(ngnDataCatalogue?{ngnDataCatalogue}:{}),...(ngnDataPurchases?{ngnDataPurchases}:{}),
       ...(directNgnWallet&&featurePool&&customerAuth?{whatsappLinks:{pool:featurePool,authorize:directNgnWallet.authorize,
+        forumReplyChannels:(env.MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_REPLY_CHANNELS??'').split(',').map(x=>x.trim()).filter(x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)&&['PILOT','FORUM','PARTICIPATION'].every(scope=>(env['MASANAWA_CITIZENVOICE_WHATSAPP_'+scope+'_CHANNELS']??'').split(',').map(y=>y.trim()).includes(x))),
         beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header})}}:{}),
       ...(directNgnWallet&&featurePool&&customerAuth&&ngnDataCatalogue&&ngnDataPurchases?{whatsappData:{
         pool:featurePool,authorize:directNgnWallet.authorize,
