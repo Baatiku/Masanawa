@@ -359,6 +359,13 @@
       "description": "Production configuration for MASANAWA_BOOTSTRAP_PLATFORM_AGENTS."
     },
     {
+      "name": "MASANAWA_CITIZENVOICE_WHATSAPP_BILLS_CHANNELS",
+      "owner": "worker/whatsapp",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Optional default-off channel qualification for authenticated bill checkout navigation. Requires wallet scope and independently accepted NGN provider checkout."
+    },
+    {
       "name": "MASANAWA_CITIZENVOICE_WHATSAPP_CIVIC_CHANNELS",
       "owner": "worker/whatsapp",
       "classification": "public",
