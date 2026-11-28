@@ -8,7 +8,7 @@ type Store=Parameters<typeof createNgnCallRelay>[0]['store'];
 describe('relay readiness and origin boundary',()=>{
   it("admission time, not Naira cost, controls free and variable-price calls",()=>{
     const withPrice=(budgetKobo:number,elapsed:number,maxConnectedSeconds=3)=>({
-      budgetKobo, verifiedConnectedMs:elapsed, maxConnectedSeconds,
+      budgetKobo, rateKoboPerStartedSecond:budgetKobo/maxConnectedSeconds, verifiedConnectedMs:elapsed, maxConnectedSeconds,
     });
     // Both zero-priced and non-default paid tariffs must get the same signed duration.
     expect(admissionHasTimeRemaining(withPrice(0,0))).toBe(true);
@@ -20,6 +20,9 @@ describe('relay readiness and origin boundary',()=>{
     expect(admissionHasTimeRemaining(withPrice(150,3000))).toBe(false);
     expect(admissionHasTimeRemaining(withPrice(0,-1))).toBe(false);
     expect(admissionHasTimeRemaining(withPrice(0,0,0))).toBe(false);
+    expect(admissionHasTimeRemaining(withPrice(0,3600000,3600))).toBe(true);
+    expect(admissionHasTimeRemaining(withPrice(0,7200000,3600))).toBe(true);
+    expect(admissionHasTimeRemaining(withPrice(360000,3600000,3600))).toBe(false);
   });
 
   it.each([0,248,255])('opaque entropy %s always yields an admissible durable lease',byte=>{

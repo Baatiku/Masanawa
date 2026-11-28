@@ -18,7 +18,7 @@ describe('NGN call accounting on production SQL',()=>{
    db=new PGlite();let tail=Promise.resolve();
    pool={query:(sql:string,p:unknown[]=[])=>db!.query(sql,p),connect:async()=>{const old=tail;let release!:()=>void;tail=new Promise<void>(r=>{release=r});await old;return {query:(sql:string,p:unknown[]=[])=>db!.query(sql,p),release} as unknown as PoolClient;}} as unknown as Pool;
   }
-  for(const file of ['0200_gb_wallet_foundation.sql','0205_ngn_funding_wallet.sql','0212_direct_ngn_spending.sql','0221_admin_usage_billing.sql','0222_free_usage_billing_default.sql']){const sql=await readFile(new URL('../../../../../packages/commerce/migrations/'+file,import.meta.url),'utf8');if(db)await db.exec(sql);else await pool.query(sql);}
+  for(const file of ['0200_gb_wallet_foundation.sql','0205_ngn_funding_wallet.sql','0212_direct_ngn_spending.sql','0221_admin_usage_billing.sql','0222_free_usage_billing_default.sql','0223_renewable_free_calls.sql']){const sql=await readFile(new URL('../../../../../packages/commerce/migrations/'+file,import.meta.url),'utf8');if(db)await db.exec(sql);else await pool.query(sql);}
  },30000);
  afterAll(async()=>{if(db)await db.close();else await pool?.end();if(admin){await admin.query('DROP DATABASE IF EXISTS "'+dbName+'"');await admin.end();}});
  async function fixture(){
@@ -46,6 +46,23 @@ describe('NGN call accounting on production SQL',()=>{
    await f.repo.disconnect(f.actor,row.admissionId,'free_lease');
    expect(await f.repo.finish(f.actor,row.admissionId)).toMatchObject({
      verifiedConnectedMs:1501,chargedKobo:0,state:'completed'});
+   expect(await f.balance()).toEqual({balance:10000,held:0});
+ });
+ it('renews a standard free call beyond one hour, resumes the original admission and settles zero cost',async()=>{
+   const f=await fixture();
+   const row=await f.repo.admit(f.actor,{...f.args,budgetKobo:0,rateKoboPerStartedSecond:0,maxConnectedSeconds:3600,idempotencyKey:'renewable_free_call'});
+   await f.repo.claimConnection(f.actor,row.admissionId,f.args.characterId,'renew_lease');
+   // Seed persisted proof just below the hour boundary without sleeping or
+   // simulating hundreds of checkpoints; the remaining transitions use real SQL.
+   await pool.query('UPDATE gb_wallet.ngn_call_admissions SET verified_connected_ms=3599000,connection_base_ms=3599000 WHERE tenant_id=$1 AND user_id=$2 AND admission_id=$3',[f.actor.tenantId,f.actor.userId,row.admissionId]);
+   await f.repo.connected(f.actor,row.admissionId,'renew_lease');
+   f.advance(2000);
+   expect(await f.repo.checkpoint(f.actor,row.admissionId,'renew_lease')).toMatchObject({state:'connected',verifiedConnectedMs:3601000});
+   await f.repo.disconnect(f.actor,row.admissionId,'renew_lease');
+   await f.repo.claimConnection(f.actor,row.admissionId,f.args.characterId,'renew_lease_next');
+   await f.repo.connected(f.actor,row.admissionId,'renew_lease_next');f.advance(3000);
+   await f.repo.disconnect(f.actor,row.admissionId,'renew_lease_next');
+   expect(await f.repo.finish(f.actor,row.admissionId)).toMatchObject({state:'completed',verifiedConnectedMs:3604000,chargedKobo:0});
    expect(await f.balance()).toEqual({balance:10000,held:0});
  });
  it('settles variable per-second tariffs by provider-confirmed connected time only',async()=>{
