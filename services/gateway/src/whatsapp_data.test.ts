@@ -61,6 +61,38 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
       expect(pay).not.toHaveBeenCalled();
     }finally{await app.close();}
   });
+  it('allows the owner to inspect revoked-conversation originals but fences unadmitted cancellation',async()=>{
+    const threadId='6c7eb432-2250-4d76-8ae4-17a41bbc92ca',idempotencyKey='wa_cancelled_1234567890123456',a={tenantId:'tenant_1',userId:'user_1'};
+    const operationId='ngndata_'+createHash('sha256').update(JSON.stringify([a.tenantId,a.userId,idempotencyKey])).digest('hex').slice(0,48);
+    let state='requested',admitted=false;const pay=vi.fn();
+    const query=vi.fn(async(sql:string,params:unknown[]=[])=>{
+      if(sql.includes('SELECT t.thread_id FROM security.whatsapp_account_links'))return {rows:[]};
+      if(sql.includes('SELECT thread_id AS "threadId"')){expect(params).toEqual([a.tenantId,a.userId]);return {rows:[{threadId,idempotencyKey,state}]};}
+      if(sql.includes('SELECT state,operation_id FROM security.whatsapp_purchase_approvals')){expect(params).toEqual([a.tenantId,a.userId,threadId,idempotencyKey]);return {rows:[{state,operation_id:null}]};}
+      if(sql.includes('SELECT 1 FROM gb_wallet.ngn_spends')){expect(params).toEqual([a.tenantId,operationId]);return {rows:admitted?[{}]:[]};}
+      if(sql.includes("SET state='cancelled'"))state='cancelled';
+      if(sql.includes('SELECT operation_id,reviewed_cost_kobo'))return {rows:[{operation_id:null,reviewed_cost_kobo:10000,bundle_id:'MTN:DATA',version:'v1',recipient_phone:'+2348012345678',state}]};
+      return {rows:[]};
+    });
+    const app=Fastify();
+    try{
+      registerWhatsAppDataRoutes(app,{pool:{query,connect:async()=>({query,release:()=>undefined})} as never,
+        authorize:async()=>a,beforeWrite:async()=>undefined,catalogue:{authorize:async()=>a,approved:async()=>[],liveItems:async()=>[]},
+        purchases:{authorize:async()=>a,service:{read:async()=>null,pay,admit:async()=>false} as never}});
+      const recent=await app.inject({method:'GET',url:'/v1/whatsapp/link/data/account-recent'});
+      expect(recent.json()).toEqual({purchases:[{threadId,idempotencyKey,state:'requested'}]});
+      const cancel=()=>app.inject({method:'POST',url:'/v1/whatsapp/link/data/cancel-unadmitted',payload:{threadId,idempotencyKey,confirmed:true}});
+      admitted=true;expect((await cancel()).statusCode).toBe(409);
+      expect(query.mock.calls.some(([sql])=>sql.includes('INSERT INTO gb_wallet.ngn_data_cancelled_intents'))).toBe(false);
+      admitted=false;expect((await cancel()).json()).toEqual({state:'cancelled',operationId:null,idempotencyKey});
+      expect((await cancel()).json()).toEqual({state:'cancelled',operationId:null,idempotencyKey});
+      const status=await app.inject({method:'GET',url:'/v1/whatsapp/link/data/status?threadId='+threadId+'&idempotencyKey='+idempotencyKey});
+      expect(status.json()).toMatchObject({state:'cancelled',operationId:null,costKobo:10000});
+      expect(query.mock.calls.some(([sql,params])=>sql.includes('pg_advisory_xact_lock')&&params[0]==='ngn-spend:'+a.tenantId+':'+operationId)).toBe(true);
+      expect(query.mock.calls.filter(([sql])=>sql.includes('INSERT INTO gb_wallet.ngn_data_cancelled_intents'))).toHaveLength(1);
+      expect(pay).not.toHaveBeenCalled();
+    }finally{await app.close();}
+  });
   it('blocks a replacement purchase across linked conversations before touching canonical purchase services',async()=>{
     const threadId='6c7eb432-2250-4d76-8ae4-17a41bbc92ca';
     const actor={tenantId:'tenant_1',userId:'user_1'};
