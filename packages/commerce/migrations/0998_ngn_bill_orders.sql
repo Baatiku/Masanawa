@@ -39,3 +39,7 @@ CREATE TABLE gb_wallet.ngn_bill_refunds (
 CREATE TRIGGER ngn_bill_refunds_immutable BEFORE UPDATE OR DELETE ON gb_wallet.ngn_bill_refunds
  FOR EACH ROW EXECUTE FUNCTION gb_wallet.refuse_movement_mutation();
 REVOKE ALL ON gb_wallet.ngn_bill_refunds FROM PUBLIC;
+
+-- Canonical data admission fence shared by direct and WhatsApp checkout.
+CREATE TABLE gb_wallet.ngn_data_cancelled_intents(tenant_id text NOT NULL,user_id text NOT NULL,operation_id text NOT NULL CHECK(operation_id ~ '^ngndata_[a-f0-9]{48}$'),cancelled_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(tenant_id,operation_id));
+REVOKE ALL ON gb_wallet.ngn_data_cancelled_intents FROM PUBLIC;

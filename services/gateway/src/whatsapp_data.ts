@@ -3,7 +3,7 @@ import type {FastifyInstance} from 'fastify';
 import Type from 'typebox';
 import {withTransaction,type Pool} from '@masanawa/postgres';
 import {normalizeNigerianMobile,projectVerifiedWholeGbBundles,quoteVerifiedWholeGb,NgnDataCatalogueError} from './ngn_data/data_catalogue.js';
-import {createNgnDataPurchaseService} from './ngn_data/data_purchase_service.js';
+import {createNgnDataPurchaseService,ngnDataOperationId} from './ngn_data/data_purchase_service.js';
 import type {NgnDataCataloguePorts} from './ngn_data/data_catalogue_routes.js';
 import type {NgnDataPurchaseRoutes} from './ngn_data/data_purchase_routes.js';
 import type {WhatsAppLinkPorts} from './whatsapp_link.js';
@@ -13,7 +13,7 @@ type Customer={tenantId:string;userId:string};
 const uuid=Type.String({pattern:'^[0-9a-fA-F-]{36}$',minLength:36,maxLength:36});
 const purchaseBody=Type.Object({threadId:uuid,bundleId:Type.String({minLength:3,maxLength:260}),
   version:Type.String({minLength:1,maxLength:128}),recipientPhone:Type.String({minLength:7,maxLength:24}),
-  idempotencyKey:Type.String({minLength:16,maxLength:100}),reviewedCostKobo:Type.Integer({minimum:1,maximum:2_000_000})},
+  idempotencyKey:Type.String({minLength:16,maxLength:100,pattern:'^[A-Za-z0-9_-]{16,100}$'}),reviewedCostKobo:Type.Integer({minimum:1,maximum:2_000_000})},
   {additionalProperties:false});
 const messageKey=(a:Customer,key:string)=>'wa_data_'+createHash('sha256').update(`${a.tenantId}:${a.userId}:${key}`).digest('hex');
 
@@ -41,7 +41,7 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
     if(status===401||status===403){r.code(status);return {error:'login_required'};}
     const message=e instanceof Error?e.message:'unavailable';
     if(message==='whatsapp_permission_denied'){r.code(403);return {error:message};}
-    if(message==='daily_whatsapp_spend_limit'||message==='purchase_conflict'||message==='price_changed'||message==='whatsapp_purchase_unresolved'){r.code(409);return {error:message};}
+    if(message==='daily_whatsapp_spend_limit'||message==='purchase_conflict'||message==='price_changed'||message==='whatsapp_purchase_unresolved'||message==='data_intent_cancelled'||message==='data_original_admitted'){r.code(409);return {error:message};}
     if(message==='invalid_reviewed_price'||message==='invalid_phone'||message==='invalid_idempotency'){r.code(422);return {error:message};}
     if(e instanceof NgnDataCatalogueError){r.code(e.code==='bundle_unavailable'?404:409);return {error:e.code};}
     if(message.includes('insufficient')){r.code(409);return {error:'insufficient_balance'};}
@@ -104,16 +104,18 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
       const a=await actor(q.headers.authorization,true);
       const b=q.body as {threadId:string;bundleId:string;version:string;recipientPhone:string;idempotencyKey:string;reviewedCostKobo:number};
       await linked(a,b.threadId,'data_purchase');
+      b.recipientPhone=normalizeNigerianMobile(b.recipientPhone);
       // Atomically serialize budget admissions per real account. A retry with the
       // same key is not counted twice; changed intent with the same key is rejected.
       await withTransaction(input.pool,async client=>{
         await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,[`${a.tenantId}:${a.userId}:whatsapp_data`]);
-        const previous=await client.query(`SELECT bundle_id,version,recipient_phone,reviewed_cost_kobo::int AS cost,thread_id
+        const previous=await client.query(`SELECT bundle_id,version,recipient_phone,reviewed_cost_kobo::int AS cost,thread_id,state
           FROM security.whatsapp_purchase_approvals WHERE tenant_id=$1 AND user_id=$2 AND idempotency_key=$3`,
           [a.tenantId,a.userId,b.idempotencyKey]);
         if(previous.rows.length){
           const p=previous.rows[0]!;
-          if(p.bundle_id!==b.bundleId||p.version!==b.version||p.recipient_phone!==b.recipientPhone||
+          if(p.state==='cancelled')throw Error('data_intent_cancelled');
+          if(p.bundle_id!==b.bundleId||p.version!==b.version||normalizeNigerianMobile(String(p.recipient_phone))!==b.recipientPhone||
             p.cost!==b.reviewedCostKobo||p.thread_id!==b.threadId)throw Error('purchase_conflict');
           return;
         }
@@ -181,16 +183,50 @@ export function registerWhatsAppDataRoutes(app:FastifyInstance,input:Input){
       return {purchases:recent.rows,accountHasUnresolved:unresolved.rows.length>0};
     }catch(e){return deny(e,r);}
   });
+  // Account-level history remains accessible even after a chat was unlinked.
+  app.get('/v1/whatsapp/link/data/account-recent',async(q,r)=>{
+    r.header('cache-control','private, no-store');
+    try{
+      const a=await actor(q.headers.authorization);
+      const recent=await input.pool.query(`SELECT thread_id AS "threadId",idempotency_key AS "idempotencyKey",bundle_id AS "bundleId",
+        right(recipient_phone,4) AS "recipientLast4",reviewed_cost_kobo::int AS "costKobo",
+        operation_id AS "operationId",state,created_at AS "createdAt"
+        FROM security.whatsapp_purchase_approvals WHERE tenant_id=$1 AND user_id=$2
+        ORDER BY (state IN ('requested','pending')) DESC,created_at DESC LIMIT 30`,[a.tenantId,a.userId]);
+      return {purchases:recent.rows};
+    }catch(e){return deny(e,r);}
+  });
+  app.post('/v1/whatsapp/link/data/cancel-unadmitted',{schema:{body:Type.Object({threadId:uuid,
+    idempotencyKey:Type.String({pattern:'^[A-Za-z0-9_-]{16,100}$'}),confirmed:Type.Literal(true)},{additionalProperties:false})}},async(q,r)=>{
+    r.header('cache-control','private, no-store');
+    try{
+      const a=await actor(q.headers.authorization,true),b=q.body as {threadId:string;idempotencyKey:string};
+      const operationId=ngnDataOperationId(a,b.idempotencyKey);
+      return await withTransaction(input.pool,async c=>{
+        await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`${a.tenantId}:${a.userId}:whatsapp_data`]);
+        const approval=await c.query('SELECT state,operation_id FROM security.whatsapp_purchase_approvals WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4 FOR UPDATE',[a.tenantId,a.userId,b.threadId,b.idempotencyKey]);
+        const row=approval.rows[0];if(!row){r.code(404);return {error:'purchase_not_found'};}
+        if(row.state==='cancelled')return {state:'cancelled',operationId:null,idempotencyKey:b.idempotencyKey};
+        if(row.state!=='requested'||row.operation_id||!input.purchases.service.admit)throw Error('data_original_admitted');
+        await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['ngn-spend:'+a.tenantId+':'+operationId]);
+        const existing=await c.query('SELECT 1 FROM gb_wallet.ngn_spends WHERE tenant_id=$1 AND operation_id=$2 UNION ALL SELECT 1 FROM gb_wallet.ngn_data_orders WHERE tenant_id=$1 AND operation_id=$2',[a.tenantId,operationId]);
+        if(existing.rows.length)throw Error('data_original_admitted');
+        await c.query('INSERT INTO gb_wallet.ngn_data_cancelled_intents(tenant_id,user_id,operation_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[a.tenantId,a.userId,operationId]);
+        await c.query("UPDATE security.whatsapp_purchase_approvals SET state='cancelled' WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4",[a.tenantId,a.userId,b.threadId,b.idempotencyKey]);
+        return {state:'cancelled',operationId:null,idempotencyKey:b.idempotencyKey};
+      });
+    }catch(e){return deny(e,r);}
+  });
   app.get('/v1/whatsapp/link/data/status',{schema:{querystring:Type.Object({threadId:uuid,
     idempotencyKey:Type.String({minLength:16,maxLength:100})},{additionalProperties:false})}},async(q,r)=>{
     r.header('cache-control','private, no-store');
     try{
       const a=await actor(q.headers.authorization);const {threadId,idempotencyKey}=q.query as {threadId:string;idempotencyKey:string};
-      await linked(a,threadId,'transaction_status');
-      const approval=await input.pool.query(`SELECT operation_id,reviewed_cost_kobo,bundle_id,version,recipient_phone FROM security.whatsapp_purchase_approvals
+      const approval=await input.pool.query(`SELECT operation_id,reviewed_cost_kobo,bundle_id,version,recipient_phone,state FROM security.whatsapp_purchase_approvals
         WHERE tenant_id=$1 AND user_id=$2 AND thread_id=$3 AND idempotency_key=$4`,[a.tenantId,a.userId,threadId,idempotencyKey]);
       const record=approval.rows[0];
       if(!record){r.code(404);return {error:'purchase_not_found'};}
+      if(record.state==='cancelled')return {operationId:null,state:'cancelled',costKobo:Number(record.reviewed_cost_kobo)};
       // Always bind status and receipts to the original account-scoped
       // canonical operation and its reviewed intent, even if an operation_id
       // was previously persisted. An unrelated purchase must not satisfy this approval.

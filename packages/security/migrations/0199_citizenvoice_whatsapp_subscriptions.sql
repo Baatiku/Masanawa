@@ -20,3 +20,6 @@ CREATE INDEX whatsapp_digest_due ON security.whatsapp_digest_subscriptions(next_
 -- existing account link deletes every scope, including this new scope.
 ALTER TABLE security.whatsapp_access_grants DROP CONSTRAINT whatsapp_access_grants_scope_check;
 ALTER TABLE security.whatsapp_access_grants ADD CONSTRAINT whatsapp_access_grants_scope_check CHECK(scope IN ('account.read','forum.reply'));
+
+ALTER TABLE security.whatsapp_purchase_approvals DROP CONSTRAINT whatsapp_purchase_approvals_state_check;
+ALTER TABLE security.whatsapp_purchase_approvals ADD CONSTRAINT whatsapp_purchase_approvals_state_check CHECK(state IN ('requested','pending','delivered','failed','cancelled'));

@@ -25,7 +25,7 @@ export interface NgnDataPurchasePorts {
 }
 const validId=(v:string)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_:-]{0,159}$/.test(v);
 const validKey=(v:string)=>typeof v==='string'&&/^[A-Za-z0-9_-]{8,128}$/.test(v);
-const originalId=(a:NgnDataPurchaseActor,key:string)=>'ngndata_'+createHash('sha256').update(JSON.stringify([a.tenantId,a.userId,key])).digest('hex').slice(0,48);
+export const ngnDataOperationId=(a:NgnDataPurchaseActor,key:string)=>'ngndata_'+createHash('sha256').update(JSON.stringify([a.tenantId,a.userId,key])).digest('hex').slice(0,48);
 const actor=(a:NgnDataPurchaseActor)=>{if(!validId(a?.tenantId)||!validId(a?.userId))throw Error('unauthorized');};
 export function createNgnDataPurchaseService(p:NgnDataPurchasePorts){
  const reconcile=async(a:NgnDataPurchaseActor,id:string)=>{
@@ -40,14 +40,14 @@ export function createNgnDataPurchaseService(p:NgnDataPurchasePorts){
  };
  return {reconcile,
   async readOriginal(a:NgnDataPurchaseActor,key:string){
-   actor(a);if(!validKey(key))throw Error('invalid_idempotency');const id=originalId(a,key),row=await p.read(a,id);
+   actor(a);if(!validKey(key))throw Error('invalid_idempotency');const id=ngnDataOperationId(a,key),row=await p.read(a,id);
    if(!row||row.operationId!==id||row.userId!==a.userId)throw Error('data_redemption_not_found');
    return {operationId:id,state:row.state,costKobo:row.costKobo,bundleId:row.bundleId,version:row.version,recipientPhone:row.phone};
   },
   async purchase(a:NgnDataPurchaseActor,input:{bundleId:string;version:string;recipientPhone:string;idempotencyKey:string;reviewedCostKobo:number}){
    actor(a);if(!validKey(input.idempotencyKey))throw Error('invalid_idempotency');
    if(!Number.isSafeInteger(input.reviewedCostKobo)||input.reviewedCostKobo<1)throw Error('invalid_reviewed_price');
-   const id=originalId(a,input.idempotencyKey),phone=normalizeNigerianMobile(input.recipientPhone);
+   const id=ngnDataOperationId(a,input.idempotencyKey),phone=normalizeNigerianMobile(input.recipientPhone);
    const old=await p.read(a,id);
    if(old){
     if(old.userId!==a.userId||old.bundleId!==input.bundleId||old.version!==input.version||old.phone!==phone||old.costKobo!==input.reviewedCostKobo)throw Error('ngn.data.idempotency_conflict');

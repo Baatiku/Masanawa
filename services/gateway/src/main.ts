@@ -2301,6 +2301,9 @@ export async function startGatewayService(
         const spending=createNgnSpending(featurePool),journal=createNgnDataJournal(featurePool);
         return {authorize:ngnDataCatalogue.authorize,service:{approved:ngnDataCatalogue.approved,liveItems:ngnDataCatalogue.liveItems,reserve:spending.reserve,capture:spending.capture,release:spending.release,
           admit:(actor,entry,hash)=>withTransaction(featurePool,async client=>{
+            await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['ngn-spend:'+actor.tenantId+':'+entry.operationId]);
+            const cancelled=await client.query('SELECT 1 FROM gb_wallet.ngn_data_cancelled_intents WHERE tenant_id=$1 AND operation_id=$2',[actor.tenantId,entry.operationId]);
+            if(cancelled.rows.length)throw Error('data_intent_cancelled');
             await createNgnSpending(featurePool,client).reserve({...actor,operationId:entry.operationId,idempotencyKey:entry.operationId,purpose:'data',amountKobo:entry.costKobo});
             return createNgnDataJournal(featurePool,client).claim(actor,entry,hash);
           }),claim:journal.claim,read:journal.read,resolve:journal.resolve,pay:(input:Parameters<typeof flutterwaveBills.createPayment>[0])=>flutterwaveBills.createPayment(input),status:(reference:string)=>flutterwaveBills.getStatus(reference)}};
