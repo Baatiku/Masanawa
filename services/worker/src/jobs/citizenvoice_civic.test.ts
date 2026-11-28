@@ -31,3 +31,9 @@ describe('Canonical civic guidance',()=>{
   expect(f).toHaveBeenCalledWith('https://example.com/api/civic-guidance?article=tenancy&state=kano',expect.objectContaining({redirect:'error'}));
  });
 });
+
+it('routes standard Hausa civic questions to fixed verified guide selectors',()=>{
+ expect(civicGuidanceSelector('Haƙƙin masu haya a Kano')).toEqual({article:'tenancy',state:'kano'});
+ expect(civicGuidanceSelector('Gyara lambar NIN')).toEqual({article:'nimc-self-service-modification'});
+ expect(civicGuidanceSelector('Rajistar kasuwanci')).toEqual({article:'cac-business-registration'});
+});

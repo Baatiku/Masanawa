@@ -8,6 +8,9 @@ describe('Explicit daily information consent',()=>{
   expect(digestCommand('Subscribe news Kano')).toEqual({action:'subscribe',kind:'news',scope:'kano'});
   expect(digestCommand('Subscribe forum CAC')).toEqual({action:'subscribe',kind:'forum',scope:'cac'});
   expect(digestCommand('unsubscribe')).toEqual({action:'unsubscribe',kind:'all'});
+  expect(digestCommand('Karɓi labaran Kano kullum')).toEqual({action:'subscribe',kind:'news',scope:'kano'});
+  expect(digestCommand('Dakatar da labarai')).toEqual({action:'unsubscribe',kind:'news'});
+  expect(digestCommand('Dakatar da dukkan bayanai')).toEqual({action:'unsubscribe',kind:'all'});
   expect(digestCommand('subscribe forum national')).toBeNull();
   expect(digestCommand('subscribe news Kano private address')).toBeNull();
   expect(digestAllowed(ctx,env,'news')).toBe(true);

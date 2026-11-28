@@ -11,6 +11,8 @@ describe('Signed-in canonical wallet handoff',()=>{
   expect(walletAction('Transaction history')).toBe('activity');
   expect(walletAction('Send me Kano news')).toBeNull();
   expect(walletAction('Buy airtime')).toBe('airtime');
+  expect(walletAction('Resume my transfer')).toBe('send');
+  expect(walletAction('Ci gaba da biyan kuɗin wuta')).toBe('utility');
   expect(walletAction('Pay electricity bill')).toBe('utility');
   expect(walletAction('Biya kuɗin wuta')).toBe('utility');
   expect(walletHandoff('https://example.com','send',false)).toContain('https://example.com/?tab=wallet&walletAction=send');

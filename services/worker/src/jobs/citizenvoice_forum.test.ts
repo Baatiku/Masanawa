@@ -9,6 +9,8 @@ describe('QR-linked public Forum read scope',()=>{
   expect(canReadForum({...ctx,permissions:[]},env)).toBe(false);
   expect(canReadForum(ctx,{MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId})).toBe(false);
   expect(forumSelector('Forum rooms')).toEqual({kind:'rooms'});
+  expect(forumSelector('Dakunan Forum')).toEqual({kind:'rooms'});
+  expect(forumSelector('Bayanan Forum CAC')).toEqual({kind:'topics',room:'cac'});
   expect(forumSelector('Latest forum updates in CAC')).toEqual({kind:'topics',room:'cac'});
   for(const text of ['post in CAC forum','forum national','forum inec','forum CAC 08012345678','vote in forum'])expect(forumSelector(text)).toBeNull();
  });

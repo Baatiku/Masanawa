@@ -325,7 +325,7 @@ export function createGbWalletActivityRepository(db: Pick<Pool, "query">) {
             WHEN kind IN ('send','request_pay') THEN 'transfers'
             WHEN kind IN ('tip','reply','connected_call') THEN 'masana'
             WHEN kind IN ('redeem','data','exchange') THEN 'data'
-            WHEN kind IN ('reversal','deposit_reversal') THEN 'reversals'
+            WHEN kind IN ('reversal','deposit_reversal','bill_refund') THEN 'reversals'
             ELSE 'other' END AS purpose
           FROM posted
         )

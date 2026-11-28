@@ -48,6 +48,8 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(hasDeliveredNewsContext('Citizenvoice News · KANO\n\nHeadline')).toBe(true);
   expect(hasDeliveredNewsContext('A discussion about Kano')).toBe(false);
   expect(citizenvoiceReplyLanguage('auto','Labaran Kano')).toBe('ha');
+  expect(citizenvoiceReplyLanguage('auto','Dakatar da labarai')).toBe('ha');
+  expect(wantsAccountLink('Haɗa asusuna')).toBe(true);
   expect(citizenvoiceReplyLanguage('en','Labaran Kano')).toBe('en');
   expect(citizenvoiceReplyLanguage('ha','Latest news')).toBe('ha');
  });
