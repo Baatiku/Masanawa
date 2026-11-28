@@ -133,7 +133,7 @@ async function readConfidence(db:Query,actor:Actor,id:string){
  if(eligible.rows[0]?.kind!=='person')throw new RatingError(404,'civic_rating_subject_unavailable');
  const result=await db.query<{score:number;count:number;live_count:number}>(`SELECT x.score,count(*)::integer AS count,count(*) FILTER(WHERE x.consent_version=2)::integer AS live_count FROM agents.civic_leadership_confidence x JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active' WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[actor.tenantId,id]);
  const own=await db.query<{score:number;consent_version:number}>(`SELECT score,consent_version FROM agents.civic_leadership_confidence WHERE tenant_id=$1 AND user_id=$2 AND character_id=$3`,[actor.tenantId,actor.userId,id]);
- const histogram=[0,0,0,0,0];for(const r of result.rows)histogram[r.score-1]=r.count;
+ const histogram=[0,0,0,0,0],live=[0,0,0,0,0];for(const r of result.rows){histogram[r.score-1]=r.count;live[r.score-1]=r.live_count;}
  const summary=selectedProfileRatingSummary(histogram,live);
  return {kind:'person',myRating:own.rows[0]?.score??null,myLiveConsent:own.rows[0]?.consent_version===2,...summary,...(!summary.published&&summary.minimum===20?await readEarlyBand(db,actor.tenantId,id,'confidence'):{})};
 }
