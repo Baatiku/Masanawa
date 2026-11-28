@@ -42,7 +42,7 @@ export async function listDigests(pool:Pick<Pool,'query'>,subject:Subject){
  return (await pool.query("SELECT kind,scope FROM security.whatsapp_digest_subscriptions WHERE tenant_id=$1 AND channel_id=$2 AND thread_id=$3 AND enabled ORDER BY kind",
  [subject.tenantId,subject.channelId,subject.threadId])).rows;
 }
-const allowedSql="c.enabled AND c.state='connected' AND a.number_purpose='service' AND a.reply_mode='always' AND a.role_level>=1 AND a.permissions ? 'faq' AND t.mode='ai'";
+const allowedSql="c.enabled AND c.state='connected' AND a.number_purpose='service' AND a.reply_mode='always' AND a.role_level>=1 AND a.permissions ? 'faq' AND t.mode='ai' AND a.text_replies AND (a.working_hours->'days') @> to_jsonb(ARRAY[extract(dow from clock_timestamp() AT TIME ZONE 'Africa/Lagos')::int]) AND to_char(clock_timestamp() AT TIME ZONE 'Africa/Lagos','HH24:MI') BETWEEN (a.working_hours->>'start') AND (a.working_hours->>'end')";
 const joinSql="JOIN security.whatsapp_threads t ON t.tenant_id=s.tenant_id AND t.channel_id=s.channel_id AND t.thread_id=s.thread_id "+
  "JOIN security.whatsapp_channels c ON c.tenant_id=s.tenant_id AND c.channel_id=s.channel_id "+
  "JOIN security.whatsapp_assistants a ON a.tenant_id=s.tenant_id AND a.channel_id=s.channel_id";
@@ -77,7 +77,7 @@ export async function verifyDigest(pool:Pick<Pool,'query'>,env:Env,ctx:Context,s
  const r=await pool.query("SELECT 1 FROM security.whatsapp_digest_subscriptions s "+joinSql+
   " WHERE s.tenant_id=$1 AND s.channel_id=$2 AND s.thread_id=$3 AND s.kind=$4 AND s.consent_message_id=$5 AND s.enabled AND "+allowedSql+
   " AND to_char(clock_timestamp() AT TIME ZONE 'Africa/Lagos','YYYY-MM-DD')=$6 AND (clock_timestamp() AT TIME ZONE 'Africa/Lagos')::time BETWEEN time '09:00' AND time '10:00'"+
-  " AND NOT EXISTS(SELECT 1 FROM security.whatsapp_messages m WHERE m.tenant_id=s.tenant_id AND m.channel_id=s.channel_id AND m.thread_id=s.thread_id AND m.direction='inbound' AND m.created_at>=s.consent_at AND m.kind='text' AND lower(trim(m.body)) ~ '^(unsubscribe|stop updates|stop)( (news|forum|all))?[.!?]*$')",
+  " AND NOT EXISTS(SELECT 1 FROM security.whatsapp_messages m WHERE m.tenant_id=s.tenant_id AND m.channel_id=s.channel_id AND m.thread_id=s.thread_id AND m.direction='inbound' AND m.created_at>=s.consent_at AND m.kind='text' AND lower(trim(m.body)) ~ ('^(unsubscribe|stop updates|stop)( (all|'||s.kind||'))?[.!?]*$'))",
   [subject.tenantId,ctx.channelId,subject.threadId,m[1],m[2],m[3]]);
  return r.rows.length>0;
 }
