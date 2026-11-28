@@ -6,6 +6,7 @@ import {whatsappIdentityInstructions} from './whatsapp_identity.js';
 import {encryptLinkedSecret} from './whatsapp_linked.js';
 import {formatWhatsAppTranscript,generateLiveReply,LiveProviderError,withGeminiKeyPool} from './whatsapp_live.js';
 import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
+import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
 import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
 
 type Row = {
@@ -287,6 +288,11 @@ export function createWhatsAppWorker(input:Input){
       const skills=availableCitizenvoiceSkills(serviceContext,input.env);
       const ha=citizenvoiceReplyLanguage(row.language,body)==='ha';
       const canReadNews=skills.some(s=>s.id==='news');
+      const canReadCivic=canReadCivicGuidance(serviceContext,input.env);
+      if(intent==='none'&&canReadCivic){
+        const selector=civicGuidanceSelector(body);
+        if(selector){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),selector,call),'authoritative_text');return;}
+      }
       if(intent==='none'&&canReadNews&&row.remember_context&&isNewsStateFollowup(body)){
         const previous=await input.pool.query(`SELECT body FROM security.whatsapp_messages
           WHERE tenant_id=$1 AND thread_id=$2 AND channel_id=$3 AND direction='outbound' AND kind='text'
@@ -299,6 +305,7 @@ export function createWhatsAppWorker(input:Input){
         const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai'};
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
+          (canReadCivic?(ha?'\n• Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)':'\n• Civic rights and agency service guides (guide rights)'):'')+
           (ha?'\n\nFaɗa min abin da kake buƙata.':'\n\nTell me what you need in your own words.');
         await enqueueReply(row,menu,'authoritative_text');return;
       }
