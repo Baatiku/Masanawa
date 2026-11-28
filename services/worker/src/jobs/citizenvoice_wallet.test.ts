@@ -10,12 +10,16 @@ describe('Signed-in canonical wallet handoff',()=>{
   expect(walletAction('Request money')).toBe('request');
   expect(walletAction('Transaction history')).toBe('activity');
   expect(walletAction('Send me Kano news')).toBeNull();
-  expect(walletAction('Buy airtime')).toBeNull();
+  expect(walletAction('Buy airtime')).toBe('airtime');
+  expect(walletAction('Pay electricity bill')).toBe('utility');
+  expect(walletAction('Biya kuɗin wuta')).toBe('utility');
   expect(walletHandoff('https://example.com','send',false)).toContain('https://example.com/?tab=wallet&walletAction=send');
   expect(walletHandoff('https://example.com','send',false)).toContain('No money has been sent or debited');
  });
  it('requires a dedicated qualified channel and advanced permission',()=>{
   expect(canHandoffWallet(ctx,env)).toBe(true);
+  expect(canHandoffWallet(ctx,env,'airtime')).toBe(false);
+  expect(canHandoffWallet(ctx,{...env,MASANAWA_CITIZENVOICE_WHATSAPP_BILLS_CHANNELS:channelId},'airtime')).toBe(true);
   expect(canHandoffWallet({...ctx,numberPurpose:'personal'},env)).toBe(false);
   expect(canHandoffWallet({...ctx,permissions:[]},env)).toBe(false);
   expect(canHandoffWallet(ctx,{})).toBe(false);
