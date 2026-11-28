@@ -2330,6 +2330,7 @@ export async function startGatewayService(
       ...(composedBrowserPush?{browserPush:composedBrowserPush}:{}),...(composedCustomerMemory?{customerMemory:composedCustomerMemory}:{}),...(composedMessageControls?{messageControls:composedMessageControls}:{}),
       ...(directNgnWallet?{directNgnWallet}:{}),...(ngnSendReview?{ngnSendReview}:{}),...(ngnRequests?{ngnRequests}:{}),...(ngnCalls?{ngnCalls}:{}),...(ngnRelay?{ngnCallRelay:ngnRelay}:{}),...(ngnDataCatalogue?{ngnDataCatalogue}:{}),...(ngnDataPurchases?{ngnDataPurchases}:{}),
       ...(directNgnWallet&&featurePool&&customerAuth?{whatsappLinks:{pool:featurePool,authorize:directNgnWallet.authorize,
+        forumReplyChannels:(env.MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_REPLY_CHANNELS??'').split(',').map(x=>x.trim()).filter(x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)&&['PILOT','FORUM','PARTICIPATION'].every(scope=>(env['MASANAWA_CITIZENVOICE_WHATSAPP_'+scope+'_CHANNELS']??'').split(',').map(y=>y.trim()).includes(x))),
         beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header})}}:{}),
       ...(directNgnWallet&&featurePool&&customerAuth&&ngnDataCatalogue&&ngnDataPurchases?{whatsappData:{
         pool:featurePool,authorize:directNgnWallet.authorize,

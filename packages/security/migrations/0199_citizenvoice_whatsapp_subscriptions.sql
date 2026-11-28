@@ -15,3 +15,8 @@ CREATE TABLE security.whatsapp_digest_subscriptions (
 );
 CREATE INDEX whatsapp_digest_due ON security.whatsapp_digest_subscriptions(next_due_at)
  WHERE enabled;
+
+-- A separate single-use, expiring public contribution grant. Revoking the
+-- existing account link deletes every scope, including this new scope.
+ALTER TABLE security.whatsapp_access_grants DROP CONSTRAINT whatsapp_access_grants_scope_check;
+ALTER TABLE security.whatsapp_access_grants ADD CONSTRAINT whatsapp_access_grants_scope_check CHECK(scope IN ('account.read','forum.reply'));

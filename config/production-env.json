@@ -387,6 +387,13 @@
       "description": "Optional comma-separated dedicated pilot channel UUIDs additionally qualified for bounded read-only civic Forum topic discovery. Empty by default; not provider authorization."
     },
     {
+      "name": "MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_REPLY_CHANNELS",
+      "owner": "gateway/worker",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Default-off single-use direct civic room reply scope. Requires pilot, Forum and participation channel qualification, role 5 and signed-in customer grant; always moderation pending."
+    },
+    {
       "name": "MASANAWA_CITIZENVOICE_WHATSAPP_NARRATION_CHANNELS",
       "owner": "worker/whatsapp",
       "classification": "public",
