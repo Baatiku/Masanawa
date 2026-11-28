@@ -64,6 +64,22 @@ export function requestedNewsState(text:string):string|undefined{
  if(/\babuja\b/.test(s))return 'fct';
  return states.find(state=>new RegExp('\\b'+state.replace(/-/g,' ')+'\\b').test(s));
 }
+/** Only resume a recent, explicitly delivered news turn; no new storage or
+ * cross-thread inference. A bare state alone never launches an unrelated task. */
+export function isNewsStateFollowup(text:string):boolean{
+ const normalized=text.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/-/g,' ').replace(/\s+/g,' ');
+ const state=requestedNewsState(normalized);
+ if(!state)return false;
+ const name=state.replace(/-/g,' ');
+ return [name,'what about '+name,'how about '+name,'and '+name,'only '+name,name+' only','fa '+name,name+' fa',...(state==='fct'?['abuja','what about abuja','how about abuja','and abuja','abuja only','only abuja','abuja fa']:[])].includes(normalized);
+}
+export function hasDeliveredNewsContext(previous:unknown):boolean{
+ return typeof previous==='string'&&/^Citizenvoice News · (?:Nigeria|[A-Z-]+)\n\n/.test(previous);
+}
+export function citizenvoiceReplyLanguage(configured:string,text:string):'en'|'ha'{
+ if(configured==='ha'||configured==='en')return configured;
+ return /(?:^|\s)(?:labarai|labaran|taimako|ayyuka|sannu|ku[ɗd]i|me za|fa)(?:\s|[.!?]|$)/iu.test(text.trim())?'ha':'en';
+}
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 function line(v:unknown,max:number):string{
  return typeof v==='string'?v.replace(/[\r\n\t\u0000-\u001f]+/g,' ').replace(/https?:\/\/\S+/gi,'').trim().slice(0,max):'';
