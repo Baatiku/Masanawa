@@ -1,7 +1,13 @@
-import type {Pool,PgHomeFeedRepository} from '@masanawa/postgres';
+import {createAiEditorialRepository,AiEditorialConflict,type Pool,type PgHomeFeedRepository} from '@masanawa/postgres';
 import type {OpsAdminDashboardService} from './admin_dashboard.js';
 import {PersonaAdminError} from './persona_admin.js';
-export function createContentAdmin(input:{pool:Pick<Pool,'query'>;feed:Pick<PgHomeFeedRepository,'listCommentReports'|'moderateComment'|'resolveCommentReport'>;authorize:OpsAdminDashboardService['authorize']}){return{
+export function createContentAdmin(input:{pool:Pool;feed:Pick<PgHomeFeedRepository,'listCommentReports'|'moderateComment'|'resolveCommentReport'>;authorize:OpsAdminDashboardService['authorize']}){
+ const editorial=createAiEditorialRepository(input.pool);
+ const guard=async<T>(run:()=>Promise<T>)=>{try{return await run();}catch(e){if(e instanceof AiEditorialConflict)throw new PersonaAdminError(409,"ai_editorial_revision_or_source_changed");throw e;}};
+ return{
+ async editorialQueue(auth:string|undefined){const actor=await input.authorize({authorizationHeader:auth,capability:"moderation.read"});return {policy:await editorial.policy(actor.tenantId),items:await editorial.queue(actor.tenantId)};},
+ async editorialPolicy(auth:string|undefined,p:{enabled:boolean;revision:number}){const actor=await input.authorize({authorizationHeader:auth,capability:"news.write"});return guard(()=>editorial.setPolicy(actor.tenantId,actor.actorId,p.enabled,p.revision));},
+ async editorialReview(auth:string|undefined,p:Parameters<typeof editorial.review>[2]){const actor=await input.authorize({authorizationHeader:auth,capability:"moderation.write"});return guard(()=>editorial.review(actor.tenantId,actor.actorId,p));},
  async publisher(auth:string|undefined,p:{publisherId:string;state:'pending'|'approved'|'suspended';rightsBasis:string;rightsUntil:string|null;reason:string;expectedRevision:number}){
   const actor=await input.authorize({authorizationHeader:auth,capability:'news.write'});if(!/^[a-z][a-z0-9-]{1,39}$/.test(p.publisherId)||!['pending','approved','suspended'].includes(p.state)||typeof p.rightsBasis!=='string'||p.rightsBasis.length>2000||p.rightsBasis.trim().length<13||typeof p.reason!=='string'||p.reason.trim().length<5||p.reason.length>500||!Number.isSafeInteger(p.expectedRevision)||p.expectedRevision<1||(p.rightsUntil!==null&&!Number.isFinite(Date.parse(p.rightsUntil)))||p.state==='approved'&&(!p.rightsUntil||!Number.isFinite(Date.parse(p.rightsUntil))||Date.parse(p.rightsUntil)<=Date.now()))throw new PersonaAdminError(422,'invalid_publisher_review');
   const r=await input.pool.query(`WITH changed AS (UPDATE feed.news_publishers SET state=$3,rights_basis=$4,rights_until=$5::timestamptz,reviewed_by=$6,revision=revision+1,next_poll_at=CASE WHEN $3='approved' THEN clock_timestamp() ELSE next_poll_at END WHERE tenant_id=$1 AND publisher_id=$2 AND revision=$7 RETURNING *)
