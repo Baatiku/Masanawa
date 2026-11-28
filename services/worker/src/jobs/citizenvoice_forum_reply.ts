@@ -30,8 +30,8 @@ export async function submitForumReply(pool:Pick<Pool,'query'>,s:Subject,reply:F
   "WHERE l.tenant_id=$1 AND t.channel_id=$2 AND l.thread_id=$3 AND l.revoked_at IS NULL AND u.state='active' "+
   "AND c.enabled AND c.state='connected' AND t.mode='ai' AND a.number_purpose='service' AND a.reply_mode='always' AND a.role_level>=5 AND a.permissions ? 'faq' AND a.permissions ? 'advanced_actions' FOR UPDATE OF l), "+
   "known AS (SELECT m.id,m.state FROM agents.forum_messages m JOIN eligible e ON e.user_id=m.user_id WHERE m.tenant_id=$1 AND m.id=$4 AND m.topic_id=$5 AND m.body=$6), "+
-  "grant_row AS MATERIALIZED (SELECT g.user_id FROM security.whatsapp_access_grants g JOIN eligible e ON e.user_id=g.user_id "+
-  "WHERE g.tenant_id=$1 AND g.thread_id=$3 AND g.scope='forum.reply' AND g.granted_at<=$8 AND g.expires_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM known) FOR UPDATE OF g), "+
+  "grant_row AS MATERIALIZED (SELECT g.user_id FROM security.whatsapp_access_grants g JOIN eligible e ON e.user_id=g.user_id JOIN security.whatsapp_messages src ON src.tenant_id=g.tenant_id AND src.thread_id=g.thread_id AND src.channel_id=$2 AND src.message_id=$4 AND src.direction='inbound' AND src.kind='text' "+
+  "WHERE g.tenant_id=$1 AND g.thread_id=$3 AND g.scope='forum.reply' AND g.granted_at<=src.created_at AND g.expires_at>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM known) FOR UPDATE OF g), "+
   "budget AS (INSERT INTO agents.forum_write_budget(tenant_id,user_id,hour_start,attempts) SELECT $1,user_id,date_trunc('hour',clock_timestamp()),1 FROM grant_row "+
   "ON CONFLICT(tenant_id,user_id) DO UPDATE SET hour_start=excluded.hour_start,attempts=CASE WHEN forum_write_budget.hour_start=excluded.hour_start THEN forum_write_budget.attempts+1 ELSE 1 END "+
   "WHERE forum_write_budget.hour_start<>excluded.hour_start OR forum_write_budget.attempts<60 RETURNING user_id), "+
@@ -42,6 +42,6 @@ export async function submitForumReply(pool:Pick<Pool,'query'>,s:Subject,reply:F
   "ON CONFLICT(tenant_id,id) DO NOTHING RETURNING id,state,user_id), "+
   "consumed AS (DELETE FROM security.whatsapp_access_grants g USING submitted m WHERE g.tenant_id=$1 AND g.thread_id=$3 AND g.user_id=m.user_id AND g.scope='forum.reply' RETURNING g.user_id) "+
   "SELECT state FROM known UNION ALL SELECT state FROM submitted WHERE EXISTS(SELECT 1 FROM consumed)",
-  [s.tenantId,s.channelId,s.threadId,s.messageId,topicId,reply.body,reply.room,s.createdAt]);
+  [s.tenantId,s.channelId,s.threadId,s.messageId,topicId,reply.body,reply.room]);
  const state=result.rows[0]?.state;return typeof state==='string'?state:null;
 }

@@ -19,6 +19,6 @@ describe('Explicit single-use civic reply',()=>{
   expect(await submitForumReply({query} as never,subject,{room:'cac',body:'My exact words'})).toBe('pending');
   const [sql,args]=query.mock.calls[0]!;
   expect(args.slice(0,4)).toEqual([subject.tenantId,channelId,subject.threadId,subject.messageId]);
-  expect(args[5]).toBe('My exact words');expect(sql).toContain("g.scope='forum.reply'");expect(sql).toContain('g.granted_at<=$8');expect(sql).toContain('FOR UPDATE OF l');expect(sql).toContain('agents.forum_write_budget');expect(sql).toContain('DELETE FROM security.whatsapp_access_grants');
+  expect(args[5]).toBe('My exact words');expect(sql).toContain("g.scope='forum.reply'");expect(sql).toContain('g.granted_at<=src.created_at');expect(sql).toContain('FOR UPDATE OF l');expect(sql).toContain('agents.forum_write_budget');expect(sql).toContain('DELETE FROM security.whatsapp_access_grants');
  });
 });
