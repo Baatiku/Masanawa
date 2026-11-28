@@ -1,4 +1,4 @@
-import {isCitizenvoicePilot} from './citizenvoice_whatsapp.js';
+import {availableCitizenvoiceSkills,isCitizenvoicePilot} from './citizenvoice_whatsapp.js';
 type Context=Parameters<typeof isCitizenvoicePilot>[0];
 type Env=Parameters<typeof isCitizenvoicePilot>[1];
 export type WalletAction='send'|'request'|'activity';
@@ -11,8 +11,7 @@ export function walletAction(text:string):WalletAction|null{
  return null;
 }
 export function canHandoffWallet(ctx:Context,env:Env):boolean{
- return isCitizenvoicePilot(ctx,env)&&ctx.roleLevel>=4&&ctx.permissions.includes('advanced_actions')&&
-  (env.MASANAWA_CITIZENVOICE_WHATSAPP_WALLET_CHANNELS??'').split(',').map(x=>x.trim()).includes(ctx.channelId);
+ return availableCitizenvoiceSkills(ctx,env).some(skill=>skill.id==='wallet');
 }
 export function walletHandoff(origin:string,action:WalletAction,ha:boolean):string{
  const url=new URL('/',origin);if(url.protocol!=='https:'||url.username||url.password)throw Error('invalid_wallet_origin');
