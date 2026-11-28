@@ -1,11 +1,11 @@
 import {describe,it,expect,vi} from "vitest";
 import {createEditorialGenerator} from "./ai_editorial_generator.js";
-const config={CITIZENVOICE_EDITORIAL_GENERATION_ENABLED:"true",CITIZENVOICE_EDITORIAL_GEMINI_KEY:"dedicated-test-key",CITIZENVOICE_EDITORIAL_GEMINI_MODEL:"gemini-test"};
+const config={MASANAWA_CITIZENVOICE_EDITORIAL_GENERATION_ENABLED:"true",MASANAWA_CITIZENVOICE_EDITORIAL_GEMINI_KEY:"dedicated-test-key",MASANAWA_CITIZENVOICE_EDITORIAL_GEMINI_MODEL:"gemini-test"};
 describe("editorial model boundary",()=>{
  it("requires dedicated opt-in and never falls back to customer credentials",()=>{
   expect(createEditorialGenerator({GEMINI_API_KEY:"other-key"})).toBeNull();
-  expect(createEditorialGenerator({...config,CITIZENVOICE_EDITORIAL_GENERATION_ENABLED:"false"})).toBeNull();
-  expect(createEditorialGenerator({...config,CITIZENVOICE_EDITORIAL_GEMINI_MODEL:"../unexpected"})).toBeNull();
+  expect(createEditorialGenerator({...config,MASANAWA_CITIZENVOICE_EDITORIAL_GENERATION_ENABLED:"false"})).toBeNull();
+  expect(createEditorialGenerator({...config,MASANAWA_CITIZENVOICE_EDITORIAL_GEMINI_MODEL:"../unexpected"})).toBeNull();
  });
  it("uses a bounded provider call and returns only the draft text",async()=>{
   const provider=vi.fn(async(_url:unknown,_options:unknown)=>Response.json({candidates:[{finishReason:"STOP",content:{parts:[{thought:true,text:"hidden"},{text:"A useful factual explanation."}]}}]}));
