@@ -1,6 +1,6 @@
 import type {Pool} from '@masanawa/postgres';
 import {availableCitizenvoiceSkills,isCitizenvoicePilot,requestedNewsState,getCitizenvoiceNews} from './citizenvoice_whatsapp.js';
-import {canReadForum,forumSelector,getForum} from './citizenvoice_forum.js';
+import {forumSelector,getForum} from './citizenvoice_forum.js';
 type Context=Parameters<typeof isCitizenvoicePilot>[0];
 type Env=Parameters<typeof isCitizenvoicePilot>[1];
 type Kind='news'|'forum';
@@ -12,8 +12,7 @@ export function digestChannels(env:Env):string[]{
  return [...new Set((env.MASANAWA_CITIZENVOICE_WHATSAPP_DIGEST_CHANNELS??'').split(',').map(x=>x.trim()).filter(x=>/^[a-f0-9-]{36}$/i.test(x)&&pilot.has(x)))];
 }
 export function digestAllowed(ctx:Context,env:Env,kind:Kind):boolean{
- return isCitizenvoicePilot(ctx,env)&&digestChannels(env).includes(ctx.channelId)&&
- (kind==='news'?availableCitizenvoiceSkills(ctx,env).some(s=>s.id==='news'):canReadForum(ctx,env));
+ return availableCitizenvoiceSkills(ctx,env).some(skill=>skill.id===(kind==='news'?'news_digest':'forum_digest'));
 }
 export function digestCommand(text:string):Command|null{
  const s=text.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
