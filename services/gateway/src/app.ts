@@ -1,6 +1,7 @@
 import {registerBrowserPushRoutes} from './browser_push_routes.js';
 import {registerCivicRatingRoutes,type CivicRatingPorts} from './civic_rating_routes.js';
 import {registerCitizenForum} from './citizen_forum_routes.js';
+import {registerPlatformContributorRoutes} from "./platform_contributor_routes.js";
 import {registerCivicResponseRoutes} from './civic_response_routes.js';
 import {registerWhatsAppLinkRoutes,type WhatsAppLinkPorts} from './whatsapp_link.js';
 import {registerWhatsAppDataRoutes} from './whatsapp_data.js';
@@ -1020,6 +1021,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     );
   }
 
+  registerPlatformContributorRoutes(app);
   if(options.browserPush)registerBrowserPushRoutes(app,options.browserPush);
   if(options.customerMemory)registerCustomerMemoryRoutes(app,options.customerMemory);
   if(options.civicResponse)registerCivicResponseRoutes(app,options.civicResponse);
