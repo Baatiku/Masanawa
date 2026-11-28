@@ -8,6 +8,14 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(isCitizenvoicePilot({...ctx,numberPurpose:'personal'},env)).toBe(false);
   expect(availableCitizenvoiceSkills(ctx,env).map(s=>s.id)).toEqual(['help','link','data','news']);
  });
+ it('advertises each qualified service from one catalogue and never implies debit authority',()=>{
+  const all={...env,MASANAWA_CITIZENVOICE_WHATSAPP_CIVIC_CHANNELS:ctx.channelId,MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS:ctx.channelId,
+    MASANAWA_CITIZENVOICE_WHATSAPP_DIGEST_CHANNELS:ctx.channelId,MASANAWA_CITIZENVOICE_WHATSAPP_WALLET_CHANNELS:ctx.channelId};
+  expect(availableCitizenvoiceSkills({...ctx,roleLevel:5,permissions:[...ctx.permissions,'advanced_actions']},all).map(s=>s.id))
+    .toEqual(['help','link','data','news','civic','forum','wallet','news_digest','forum_digest']);
+  expect(availableCitizenvoiceSkills(ctx,{...all,MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS:''}).map(s=>s.id)).not.toContain('forum_digest');
+  expect(availableCitizenvoiceSkills({...ctx,roleLevel:4,permissions:[...ctx.permissions,'advanced_actions']},all).map(s=>s.id)).not.toContain('wallet');
+ });
  it('recognizes natural data and account linking requests without confusing CAC registration',()=>{
   expect(wantsData('Buy me 2 GB of MTN data')).toBe(true);
   expect(wantsData('How do I protect my personal data?')).toBe(false);
