@@ -1,8 +1,8 @@
 /** Dedicated platform editorial credential only. Never fall back to user,
  * WhatsApp, customer Gemini pools or billed conversation credentials. */
 export function createEditorialGenerator(env:Readonly<Record<string,string|undefined>>,fetchImpl:typeof fetch=fetch){
- const key=env.CITIZENVOICE_EDITORIAL_GEMINI_KEY?.trim(),model=env.CITIZENVOICE_EDITORIAL_GEMINI_MODEL?.trim();
- if(env.CITIZENVOICE_EDITORIAL_GENERATION_ENABLED!=="true"||!key||!model||!/^gemini-[a-z0-9.-]{1,80}$/.test(model))return null;
+ const key=env.MASANAWA_CITIZENVOICE_EDITORIAL_GEMINI_KEY?.trim(),model=env.MASANAWA_CITIZENVOICE_EDITORIAL_GEMINI_MODEL?.trim();
+ if(env.MASANAWA_CITIZENVOICE_EDITORIAL_GENERATION_ENABLED!=="true"||!key||!model||!/^gemini-[a-z0-9.-]{1,80}$/.test(model))return null;
  return {model,async generate(input:{system:string;source:string}):Promise<string|null>{
   const r=await fetchImpl("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
    method:"POST",headers:{"x-goog-api-key":key,"content-type":"application/json"},
