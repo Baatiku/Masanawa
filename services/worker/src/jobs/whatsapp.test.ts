@@ -18,7 +18,7 @@ const row={job_id:'job-1',kind:'reply',message_id:'message-1',tenant_id:'tenant-
 
 function setup(overrides:Record<string,unknown>,options:{env?:Record<string,string>;fetch?:typeof fetch;
   transcribe?:(channelId:string,ciphertext:Buffer)=>Promise<string>;
-  receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
+  previousDeliveredText?:string;receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
   const calls:{sql:string;parameters:unknown[]}[]=[];
   const pool={query:async(sql:string,params:unknown[]=[])=>{
     calls.push({sql,parameters:params});
@@ -31,6 +31,7 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
       mode:overrides.mode??row.mode,
     }]};
     if(sql.includes('FROM security.whatsapp_purchase_approvals p JOIN'))return {rows:options.receiptApproval?[options.receiptApproval]:[]};
+    if(sql.includes("AND created_at>=$4::timestamptz-interval '15 minutes'"))return {rows:options.previousDeliveredText?[{body:options.previousDeliveredText}]:[]};
     if(sql.includes('created_at>$3'))return {rows:[]};
     if(sql.includes('count(*)::int'))return {rows:[{count:1}]};
     return {rows:[]};
@@ -42,6 +43,44 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
 }
 
 describe('WhatsApp availability and owner takeover',()=>{
+  it('retrieves state news on a recent delivered news follow-up without rewriting it through voice generation',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[{title:'Verified publisher headline',publisher:'Publisher',
+      publishedAt:new Date().toISOString(),url:'https://example.com/news',states:['kano']}]}));
+    const mock=setup({channel_id:channelId,body:'What about Kano?',voice_replies:true,text_replies:false,
+      inbound_created_at:new Date().toISOString()},{env:{MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,
+      MASANAWA_WEB_BASE_URL:'https://example.com'},previousDeliveredText:'Citizenvoice News · Nigeria\n\nPrevious headline',
+      fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).toHaveBeenCalledOnce();
+    expect(provider).toHaveBeenCalledWith('https://example.com/api/news?state=kano',expect.any(Object));
+    const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+    expect(outgoing?.parameters[3]).toContain('https://example.com/news');
+    expect(outgoing?.parameters[6]).toEqual(['text']);
+    const lookup=mock.calls.find(c=>c.sql.includes("AND created_at>=$4::timestamptz-interval '15 minutes'"));
+    expect(lookup?.parameters.slice(0,3)).toEqual(['tenant-1','thread-1',channelId]);
+  });
+  it('does not call the news feed for an unrelated bare state or when memory is disabled',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[]}));
+    for(const remember_context of [true,false]){
+      const mock=setup({channel_id:channelId,body:'Kano',remember_context},{env:{MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId},
+        previousDeliveredText:remember_context?'Unrelated conversation':'Citizenvoice News · Nigeria\n\nPrevious headline',
+        fetch:provider as unknown as typeof fetch});
+      await mock.worker.runOnce();
+      if(!remember_context)expect(mock.calls.some(c=>c.sql.includes("AND created_at>=$4::timestamptz-interval '15 minutes'"))).toBe(false);
+    }
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it('prioritizes configured human takeover over pilot service routing',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[]}));
+    const mock=setup({channel_id:channelId,body:'Human help with Kano news'},
+      {env:{MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId},fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).not.toHaveBeenCalled();
+    expect(mock.calls.some(c=>c.sql.includes("SET mode='human'"))).toBe(true);
+  });
   it('loads human and assistant context without double-counting a spoken reply as text plus audio',async()=>{
     const mock=setup({voice_replies:true,body:'Could we continue our earlier discussion?',welcome_sent_at:'2026-11-18T07:00:00Z'});
     await mock.worker.runOnce();
