@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {availableCitizenvoiceSkills,citizenvoiceIntent,getCitizenvoiceNews,isCitizenvoicePilot,renderCitizenvoiceNews,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
+import {availableCitizenvoiceSkills,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,renderCitizenvoiceNews,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
 const ctx={channelId:'12345678-1234-1234-1234-123456789abc',numberPurpose:'service',roleLevel:4,permissions:['faq','account_link','data_catalog','data_purchase']};
 const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:ctx.channelId};
 describe('Citizenvoice WhatsApp service catalogue',()=>{
@@ -33,6 +33,15 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(wantsAccountRegistration('How can I open an account with my bank?')).toBe(false);
   expect(wantsAccountRegistration('Create my account on Citizenvoice')).toBe(true);
   expect(wantsAccountLink('Link my account to my bank')).toBe(false);
+ });
+ it('resumes a state news request only from a delivered news context',()=>{
+  for(const prompt of ['Kano','What about Lagos?','Katsina fa','Only Abuja','Cross River'])expect(isNewsStateFollowup(prompt)).toBe(true);
+  for(const prompt of ['Kano business registration','transfer to Kano','what about my account','Nigeria'])expect(isNewsStateFollowup(prompt)).toBe(false);
+  expect(hasDeliveredNewsContext('Citizenvoice News · KANO\n\nHeadline')).toBe(true);
+  expect(hasDeliveredNewsContext('A discussion about Kano')).toBe(false);
+  expect(citizenvoiceReplyLanguage('auto','Labaran Kano')).toBe('ha');
+  expect(citizenvoiceReplyLanguage('en','Labaran Kano')).toBe('en');
+  expect(citizenvoiceReplyLanguage('ha','Latest news')).toBe('ha');
  });
  it('filters old, social, wrong-state and malformed publisher rows',()=>{
   const now=Date.parse('2026-11-28T13:00:00Z');
