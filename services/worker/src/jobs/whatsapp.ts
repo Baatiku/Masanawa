@@ -364,13 +364,9 @@ export function createWhatsAppWorker(input:Input){
         if(hasDeliveredNewsContext(previous.rows[0]?.body))intent='news';
       }
       if(intent==='menu'&&skills.some(s=>s.id==='help')){
-        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai'};
+        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
-          (canReadCivic?(ha?'\n• Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)':'\n• Civic rights and agency service guides (guide rights)'):'')+
-          (canSubscribeNews?'\n• Daily news opt-in (subscribe news Kano)':'')+(canSubscribeForum?'\n• Daily Forum opt-in (subscribe forum CAC)':'')+
-          (canOpenWallet?(ha?'\n• Aika kuɗi, neman kuɗi da duba tarihin ciniki (sai an shiga asusu)':'\n• Send money, request money and wallet activity (secure sign-in)'):'')+
-          (canReadPublicForum?(ha?'\n• Karanta batutuwan da aka wallafa a Forum (forum rooms)':'\n• Read published civic Forum topics (forum rooms)'):'')+
           (row.remember_context&&(canReadNews||canReadCivic)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+
           (ha?'\n\nFaɗa min abin da kake buƙata.':'\n\nTell me what you need in your own words.');
         await enqueueReply(row,menu,'authoritative_text');return;
