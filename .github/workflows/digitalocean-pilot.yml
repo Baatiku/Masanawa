@@ -48,6 +48,8 @@ jobs:
           bash -n infra/deployment/digitalocean/deploy-whatsapp-live.sh
           bash -n infra/deployment/digitalocean/deploy-chatmeup.sh
           node --check infra/deployment/digitalocean/qualify-payments.mjs
+          node --check infra/deployment/digitalocean/qualify-ngn-bills.mjs
+          node --test infra/deployment/digitalocean/qualify-ngn-bills.test.mjs
           python3 -m unittest discover -s infra/deployment/digitalocean -p '*_test.py'
       - name: Normalize all Compose profiles without secrets
         run: >-
