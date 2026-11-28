@@ -16,6 +16,9 @@ describe('Canonical civic guidance',()=>{
   expect(civicGuidanceSelector('How can I correct my NIN?')).toEqual({article:'nimc-self-service-modification'});
   expect(civicGuidanceSelector('guide cac-business-registration')).toEqual({article:'cac-business-registration'});
   expect(civicGuidanceSelector('Buy me MTN data')).toBeNull();
+  expect(civicGuidanceSelector('guide private-token-123')).toBeNull();
+  expect(civicGuidanceSelector('guide cac')).toEqual({article:'cac'});
+  expect(civicGuidanceSelector('guide rights')).toEqual({room:'rights'});
  });
  it('preserves the canonical steps and legal reference, rejects mismatched articles',async()=>{
   const selected={article:'tenancy',state:'kano'};
