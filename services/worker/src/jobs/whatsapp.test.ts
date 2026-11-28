@@ -18,7 +18,7 @@ const row={job_id:'job-1',kind:'reply',message_id:'message-1',tenant_id:'tenant-
 
 function setup(overrides:Record<string,unknown>,options:{env?:Record<string,string>;fetch?:typeof fetch;
   transcribe?:(channelId:string,ciphertext:Buffer)=>Promise<string>;
-  previousDeliveredText?:string;receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
+  previousDeliveredText?:string;taskHistory?:{body:string;source_body:string}[];receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
   const calls:{sql:string;parameters:unknown[]}[]=[];
   const pool={query:async(sql:string,params:unknown[]=[])=>{
     calls.push({sql,parameters:params});
@@ -31,6 +31,7 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
       mode:overrides.mode??row.mode,
     }]};
     if(sql.includes('FROM security.whatsapp_purchase_approvals p JOIN'))return {rows:options.receiptApproval?[options.receiptApproval]:[]};
+    if(sql.includes('SELECT m.body,source.body AS source_body'))return {rows:options.taskHistory??[]};
     if(sql.includes("AND created_at>=$4::timestamptz-interval '15 minutes'"))return {rows:options.previousDeliveredText?[{body:options.previousDeliveredText}]:[]};
     if(sql.includes('created_at>$3'))return {rows:[]};
     if(sql.includes('count(*)::int'))return {rows:[{count:1}]};
@@ -43,6 +44,24 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
 }
 
 describe('WhatsApp availability and owner takeover',()=>{
+  it('resumes a permitted earlier read-only task after an unrelated conversation without using Gemini',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[{title:'Fresh headline',publisher:'Publisher',publishedAt:new Date().toISOString(),url:'https://example.com/news',states:['katsina']}]}));
+    const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+    const taskHistory=[{body:'Unrelated answer',source_body:'Hello'},{body:'Citizenvoice News · KATSINA\n\nOld headline',source_body:'Katsina news'}];
+    const mock=setup({channel_id:channelId,body:'Resume news',inbound_created_at:new Date().toISOString()},
+      {env,taskHistory,fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).toHaveBeenCalledOnce();
+    expect(provider).toHaveBeenCalledWith('https://example.com/api/news?state=katsina',expect.any(Object));
+    const query=mock.calls.find(c=>c.sql.includes('SELECT m.body,source.body AS source_body'));
+    expect(query?.parameters.slice(0,3)).toEqual(['tenant-1','thread-1',channelId]);
+    expect(query?.sql).toContain("interval '24 hours'");
+    const noMemory=setup({channel_id:channelId,body:'Resume news',remember_context:false},{env,taskHistory,fetch:provider as unknown as typeof fetch});
+    await noMemory.worker.runOnce();
+    expect(noMemory.calls.some(c=>c.sql.includes('SELECT m.body,source.body AS source_body'))).toBe(false);
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
   it('retrieves state news on a recent delivered news follow-up without rewriting it through voice generation',async()=>{
     const channelId='12345678-1234-1234-1234-123456789abc';
     const provider=vi.fn(async()=>Response.json({items:[{title:'Verified publisher headline',publisher:'Publisher',
