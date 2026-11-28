@@ -43,7 +43,7 @@ describe.skipIf(!url)('civic engagement rankings in real PostgreSQL',()=>{
    const get=async(days:string,kind:string,authorization='Bearer viewer')=>app.inject({url:'/v1/civic/engagement/rankings?days='+days+'&kind='+kind,headers:{authorization}});
    const publicResult=await app.inject({url:'/v1/civic/public-assessments/'+person});
    expect(publicResult.statusCode).toBe(200);
-   expect(publicResult.json()).toEqual({kind:'person',published:false,minimum:20,count:null,approval:null});
+   expect(publicResult.json()).toEqual({kind:'person',published:false,minimum:1,count:null,approval:null});
    expect((await app.inject({url:'/v1/civic/public-assessments/'+hidden})).statusCode).toBe(404);
    expect((await app.inject({url:'/v1/civic/public-assessments/not-a-subject'})).statusCode).toBe(404);
    const publicWithAuth=await app.inject({url:'/v1/civic/public-assessments/'+person,headers:{authorization:'Bearer other'}});
@@ -55,7 +55,7 @@ describe.skipIf(!url)('civic engagement rankings in real PostgreSQL',()=>{
    const original=await app.inject({url:'/v1/civic/ratings/'+person,headers:{authorization:'Bearer viewer'}});
    expect(original.json().myRating).toBeNull();
    const guestConfidence=await app.inject({url:'/v1/civic/public-confidence/'+person});
-   expect(guestConfidence.statusCode).toBe(200);expect(guestConfidence.json().published).toBe(false);
+   expect(guestConfidence.statusCode).toBe(200);expect(guestConfidence.json()).toEqual({kind:'person',published:true,minimum:1,count:1,approval:100});
    expect(guestConfidence.json()).not.toHaveProperty('myRating');
    const mine=await app.inject({url:'/v1/civic/my-assessments',headers:{authorization:'Bearer viewer'}});
    expect(mine.statusCode).toBe(200);expect(mine.json().assessments).toHaveLength(1);
@@ -64,6 +64,7 @@ describe.skipIf(!url)('civic engagement rankings in real PostgreSQL',()=>{
    await pool.query('UPDATE agents.civic_assessment_write_budget SET attempts=120 WHERE tenant_id=$1 AND user_id=$2',[tenantId,viewer]);
    expect((await post(person,5)).statusCode).toBe(429);
    expect((await post(person,null)).json()).toEqual({withdrawn:true});
+   expect((await app.inject({url:'/v1/civic/public-confidence/'+person})).json()).toEqual({kind:'person',published:false,minimum:1,count:null,approval:null});
    await captureCivicAssessmentHistory(pool,tenantId);
    expect((await app.inject({url:'/v1/civic/assessment-history/'+person})).json()).toEqual({measure:'record',points:[]});
    const cohort=(await pool.query("SELECT user_id FROM identity.users WHERE tenant_id=$1 ORDER BY user_id LIMIT 20",[tenantId])).rows;
@@ -73,20 +74,21 @@ describe.skipIf(!url)('civic engagement rankings in real PostgreSQL',()=>{
    expect((await pool.query("SELECT 1 FROM agents.civic_early_assessments WHERE tenant_id=$1 AND character_id=$2",[tenantId,person])).rows).toHaveLength(0);
    await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,4,1)',[tenantId,cohort[4]!.user_id,person]);
    await captureCivicAssessmentHistory(pool,tenantId);
-   expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:false,minimum:20,count:null,approval:null});
+   expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:true,minimum:1,count:5,approval:60});
    // Move the observation to a completed day to exercise the release boundary.
    await pool.query("UPDATE agents.civic_early_assessments SET observed_day=observed_day-1 WHERE tenant_id=$1 AND character_id=$2",[tenantId,person]);
    const early=(await app.inject({url:'/v1/civic/public-assessments/'+person})).json();
-   expect(early).toEqual({kind:'person',published:false,minimum:20,count:null,approval:null,early:{low:50,high:75,asOf:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)}});
-   expect((await app.inject({url:'/v1/civic/ratings/'+person,headers:{authorization:'Bearer viewer'}})).json()).toMatchObject({early:early.early,average:null,approval:null,count:null});
-   // A single edit cannot alter the already recorded early band.
+   expect(early).toEqual({kind:'person',published:true,minimum:1,count:5,approval:60});
+   expect((await app.inject({url:'/v1/civic/ratings/'+person,headers:{authorization:'Bearer viewer'}})).json()).toMatchObject({approval:60,count:5,minimum:1});
+   // Live profile results reflect edits; the persisted historical band is immutable.
    await pool.query('UPDATE agents.civic_ratings SET score=1 WHERE tenant_id=$1 AND character_id=$2',[tenantId,person]);
    await captureCivicAssessmentHistory(pool,tenantId);
-   expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual(early);
+   expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:true,minimum:1,count:5,approval:0});
+   expect((await pool.query('SELECT band_low FROM agents.civic_early_assessments WHERE tenant_id=$1 AND character_id=$2',[tenantId,person])).rows[0]?.band_low).toBe(50);
    expect((await app.inject({url:'/v1/civic/public-assessments/'+hidden})).statusCode).toBe(404);
    for(const voter of cohort)await pool.query('INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,4,1) ON CONFLICT(tenant_id,user_id,character_id) DO UPDATE SET score=4',[tenantId,voter.user_id,person]);
    await captureCivicAssessmentHistory(pool,tenantId);await captureCivicAssessmentHistory(pool,tenantId);
-   expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:true,minimum:20,count:20,approval:100});
+   expect((await app.inject({url:'/v1/civic/public-assessments/'+person})).json()).toEqual({kind:'person',published:true,minimum:1,count:20,approval:100});
    const snapshots=await pool.query("SELECT count(*)::integer AS n FROM agents.civic_assessment_history WHERE tenant_id=$1 AND character_id=$2",[tenantId,person]);
    expect(snapshots.rows[0]!.n).toBe(1);
    await pool.query("UPDATE agents.civic_assessment_history SET day=day-1 WHERE tenant_id=$1 AND character_id=$2",[tenantId,person]);
