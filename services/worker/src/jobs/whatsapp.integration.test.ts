@@ -12,7 +12,7 @@ describe('WhatsApp outbox PostgreSQL recovery',()=>{
       await db.exec(`CREATE SCHEMA identity;CREATE SCHEMA security;
         CREATE TABLE identity.users(tenant_id text,user_id text,state text,PRIMARY KEY(tenant_id,user_id));`);
       for(const name of ['0123_whatsapp_ai','0124_whatsapp_number_identity','0125_whatsapp_gemini_key_pool',
-        '0126_whatsapp_gemini_keys_key_only','0128_whatsapp_incoming_calls','0130_whatsapp_contact_memory'])
+        '0126_whatsapp_gemini_keys_key_only','0128_whatsapp_incoming_calls','0130_whatsapp_contact_memory','0199_citizenvoice_whatsapp_subscriptions'])
         await db.exec(await readFile(new URL(`../../../../packages/security/migrations/${name}.sql`,import.meta.url),'utf8'));
       const lease='00000000-0000-4000-8000-000000000001';
       const channel=await db.query<{channel_id:string}>(`INSERT INTO security.whatsapp_channels
@@ -60,6 +60,7 @@ describe('WhatsApp outbox PostgreSQL recovery',()=>{
       await db.exec(await readFile(new URL('../../../../packages/security/migrations/0124_whatsapp_number_identity.sql',import.meta.url),'utf8'));
       await db.exec(await readFile(new URL('../../../../packages/security/migrations/0125_whatsapp_gemini_key_pool.sql',import.meta.url),'utf8'));
       await db.exec(await readFile(new URL('../../../../packages/security/migrations/0126_whatsapp_gemini_keys_key_only.sql',import.meta.url),'utf8'));
+      await db.exec(await readFile(new URL('../../../../packages/security/migrations/0199_citizenvoice_whatsapp_subscriptions.sql',import.meta.url),'utf8'));
       const created=await db.query<{channel_id:string}>(`INSERT INTO security.whatsapp_channels
         (tenant_id,enabled,state,linked_jid) VALUES('tenant',true,'connected','2348012345678@s.whatsapp.net')
         RETURNING channel_id`);
@@ -95,7 +96,7 @@ describe('WhatsApp outbox PostgreSQL recovery',()=>{
         CREATE TABLE identity.users(tenant_id text NOT NULL,user_id text NOT NULL,state text NOT NULL,
           PRIMARY KEY(tenant_id,user_id));`);
       for(const name of ['0123_whatsapp_ai','0124_whatsapp_number_identity',
-        '0125_whatsapp_gemini_key_pool','0126_whatsapp_gemini_keys_key_only'])
+        '0125_whatsapp_gemini_key_pool','0126_whatsapp_gemini_keys_key_only','0199_citizenvoice_whatsapp_subscriptions'])
         await db.exec(await readFile(new URL(`../../../../packages/security/migrations/${name}.sql`,import.meta.url),'utf8'));
       const channel=(await db.query<{channel_id:string}>(`INSERT INTO security.whatsapp_channels
         (tenant_id,enabled,state) VALUES('tenant',true,'connected') RETURNING channel_id`)).rows[0]!.channel_id;
@@ -148,6 +149,7 @@ describe('WhatsApp outbox PostgreSQL recovery',()=>{
       await db.exec(await readFile(new URL('../../../../packages/security/migrations/0124_whatsapp_number_identity.sql',import.meta.url),'utf8'));
       await db.exec(await readFile(new URL('../../../../packages/security/migrations/0125_whatsapp_gemini_key_pool.sql',import.meta.url),'utf8'));
       await db.exec(await readFile(new URL('../../../../packages/security/migrations/0126_whatsapp_gemini_keys_key_only.sql',import.meta.url),'utf8'));
+      await db.exec(await readFile(new URL('../../../../packages/security/migrations/0199_citizenvoice_whatsapp_subscriptions.sql',import.meta.url),'utf8'));
       const channel=await db.query<{channel_id:string}>(`INSERT INTO security.whatsapp_channels
         (tenant_id,enabled,state,linked_jid) VALUES('tenant',true,'connected','2348012345678@s.whatsapp.net')
         RETURNING channel_id`);

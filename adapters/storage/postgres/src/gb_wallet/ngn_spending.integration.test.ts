@@ -18,7 +18,7 @@ describe('direct NGN spending SQL and transaction invariants',()=>{
  };
  beforeAll(async()=>{
   db=new PGlite();
-  for(const name of ['0200_gb_wallet_foundation.sql','0205_ngn_funding_wallet.sql','0212_direct_ngn_spending.sql','0990_forum_topic_spend.sql'])
+  for(const name of ['0200_gb_wallet_foundation.sql','0205_ngn_funding_wallet.sql','0212_direct_ngn_spending.sql','0990_forum_topic_spend.sql','0998_ngn_bill_orders.sql'])
    await db.exec(await readFile(new URL(`../../../../../packages/commerce/migrations/${name}`,import.meta.url),'utf8'));
   let tail=Promise.resolve();
   pool={query:(sql:string,params:unknown[]=[])=>db.query(sql,params),connect:async()=>{
@@ -30,6 +30,14 @@ describe('direct NGN spending SQL and transaction invariants',()=>{
  beforeEach(async()=>{
   actor.tenantId=`ngn-test-${++next}`;
   await db.query(`INSERT INTO gb_wallet.ngn_accounts(tenant_id,account_id,balance_kobo) VALUES($1,'alice',1000),($1,'bob',500)`,[actor.tenantId]);
+ });
+ it('reserves airtime and utility independently against the same spendable NGN balance',async()=>{
+  const w=createNgnSpending(pool),a={...input(200),purpose:'airtime' as const},b={...input(300),purpose:'utility' as const};
+  await w.reserve(a);await w.reserve(b);
+  expect(await w.balance(actor)).toMatchObject({heldKobo:500,availableKobo:500});
+  await w.capture(a,200);await w.release(b);
+  expect(await w.balance(actor)).toMatchObject({balanceKobo:800,heldKobo:0,availableKobo:800});
+  expect((await db.query('SELECT purpose,delta_kobo::text FROM gb_wallet.ngn_spend_entries WHERE tenant_id=$1',[actor.tenantId])).rows).toEqual([{purpose:'airtime',delta_kobo:'-200'}]);
  });
  it('charges 200 kobo once for one delivered reply and scopes original readback',async()=>{
   const w=createNgnSpending(pool),r=input();await Promise.all([w.reserve(r),w.reserve(r)]);

@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {createWhatsAppWorker} from './whatsapp.js';
 import {encryptLinkedSecret} from './whatsapp_linked.js';
 
@@ -18,7 +18,7 @@ const row={job_id:'job-1',kind:'reply',message_id:'message-1',tenant_id:'tenant-
 
 function setup(overrides:Record<string,unknown>,options:{env?:Record<string,string>;fetch?:typeof fetch;
   transcribe?:(channelId:string,ciphertext:Buffer)=>Promise<string>;
-  geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
+  previousDeliveredText?:string;taskHistory?:{body?:string;source_body?:string;service_task?:unknown}[];receiptApproval?:Record<string,unknown>;geminiKeyCiphertext?:Buffer;liveGate?:{enabled:boolean;reply_mode:string;mode:string}}={}){
   const calls:{sql:string;parameters:unknown[]}[]=[];
   const pool={query:async(sql:string,params:unknown[]=[])=>{
     calls.push({sql,parameters:params});
@@ -30,6 +30,9 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
       enabled:overrides.enabled??row.enabled,reply_mode:overrides.reply_mode??row.reply_mode,
       mode:overrides.mode??row.mode,
     }]};
+    if(sql.includes('FROM security.whatsapp_purchase_approvals p JOIN'))return {rows:options.receiptApproval?[options.receiptApproval]:[]};
+    if(sql.includes('SELECT m.body,source.body AS source_body'))return {rows:options.taskHistory??[]};
+    if(sql.includes("AND created_at>=$4::timestamptz-interval '15 minutes'"))return {rows:options.previousDeliveredText?[{body:options.previousDeliveredText}]:[]};
     if(sql.includes('created_at>$3'))return {rows:[]};
     if(sql.includes('count(*)::int'))return {rows:[{count:1}]};
     return {rows:[]};
@@ -41,6 +44,89 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
 }
 
 describe('WhatsApp availability and owner takeover',()=>{
+  it('retrieves published Forum topics only on explicitly qualified service channels',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({topics:[{id:'6c7eb432-2250-4d76-8ae4-17a41bbc92ca',room:'cac',title:'Business registration question',system_channel:false}]}));
+    const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+    const mock=setup({channel_id:channelId,body:'Forum updates CAC'},{env,fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).toHaveBeenCalledOnce();
+    expect(provider).toHaveBeenCalledWith('https://example.com/api/forum/topics?room=cac&sort=recent',expect.any(Object));
+    const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+    expect(outgoing?.parameters[3]).toContain('Business registration question');
+    const denied=setup({channel_id:channelId,body:'Forum updates CAC'},{env:{...env,MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS:''},fetch:provider as unknown as typeof fetch});
+    await denied.worker.runOnce();
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+  it('resumes a permitted earlier read-only task after an unrelated conversation without using Gemini',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[{title:'Fresh headline',publisher:'Publisher',publishedAt:new Date().toISOString(),url:'https://example.com/news',states:['katsina']}]}));
+    const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+    const taskHistory=[{body:'Unrelated answer',source_body:'Hello'},{body:'Citizenvoice News · KATSINA\n\nOld headline',source_body:'Katsina news'}];
+    const mock=setup({channel_id:channelId,body:'Resume news',inbound_created_at:new Date().toISOString()},
+      {env,taskHistory,fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).toHaveBeenCalledOnce();
+    expect(provider).toHaveBeenCalledWith('https://example.com/api/news?state=katsina',expect.any(Object));
+    const query=mock.calls.find(c=>c.sql.includes('SELECT m.body,source.body AS source_body'));
+    expect(query?.parameters.slice(0,3)).toEqual(['tenant-1','thread-1',channelId]);
+    expect(query?.sql).toContain("interval '24 hours'");
+    const noMemory=setup({channel_id:channelId,body:'Resume news',remember_context:false},{env,taskHistory,fetch:provider as unknown as typeof fetch});
+    await noMemory.worker.runOnce();
+    expect(noMemory.calls.some(c=>c.sql.includes('SELECT m.body,source.body AS source_body'))).toBe(false);
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+  it('lists distinct wallet navigation tasks and hides unqualified bill services',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,
+      MASANAWA_CITIZENVOICE_WHATSAPP_WALLET_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+    const taskHistory=[{service_task:{kind:'wallet',action:'utility'}},{service_task:{kind:'wallet',action:'send'}},
+      {service_task:{kind:'wallet',action:'request'}}];
+    const mock=setup({channel_id:channelId,body:'My tasks',role_level:5,permissions:['faq','advanced_actions']},{env,taskHistory});
+    await mock.worker.runOnce();
+    const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+    expect(outgoing?.parameters[3]).toContain('resume transfer');
+    expect(outgoing?.parameters[3]).toContain('resume money request');
+    expect(outgoing?.parameters[3]).not.toContain('resume utility payment');
+  });
+  it('retrieves state news on a recent delivered news follow-up without rewriting it through voice generation',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[{title:'Verified publisher headline',publisher:'Publisher',
+      publishedAt:new Date().toISOString(),url:'https://example.com/news',states:['kano']}]}));
+    const mock=setup({channel_id:channelId,body:'What about Kano?',voice_replies:true,text_replies:false,
+      inbound_created_at:new Date().toISOString()},{env:{MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,
+      MASANAWA_WEB_BASE_URL:'https://example.com'},previousDeliveredText:'Citizenvoice News · Nigeria\n\nPrevious headline',
+      fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).toHaveBeenCalledOnce();
+    expect(provider).toHaveBeenCalledWith('https://example.com/api/news?state=kano',expect.any(Object));
+    const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+    expect(outgoing?.parameters[3]).toContain('https://example.com/news');
+    expect(outgoing?.parameters[6]).toEqual(['text']);
+    const lookup=mock.calls.find(c=>c.sql.includes("AND created_at>=$4::timestamptz-interval '15 minutes'"));
+    expect(lookup?.parameters.slice(0,3)).toEqual(['tenant-1','thread-1',channelId]);
+  });
+  it('does not call the news feed for an unrelated bare state or when memory is disabled',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[]}));
+    for(const remember_context of [true,false]){
+      const mock=setup({channel_id:channelId,body:'Kano',remember_context},{env:{MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId},
+        previousDeliveredText:remember_context?'Unrelated conversation':'Citizenvoice News · Nigeria\n\nPrevious headline',
+        fetch:provider as unknown as typeof fetch});
+      await mock.worker.runOnce();
+      if(!remember_context)expect(mock.calls.some(c=>c.sql.includes("AND created_at>=$4::timestamptz-interval '15 minutes'"))).toBe(false);
+    }
+    expect(provider).not.toHaveBeenCalled();
+  });
+  it('prioritizes configured human takeover over pilot service routing',async()=>{
+    const channelId='12345678-1234-1234-1234-123456789abc';
+    const provider=vi.fn(async()=>Response.json({items:[]}));
+    const mock=setup({channel_id:channelId,body:'Human help with Kano news'},
+      {env:{MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId},fetch:provider as unknown as typeof fetch});
+    await mock.worker.runOnce();
+    expect(provider).not.toHaveBeenCalled();
+    expect(mock.calls.some(c=>c.sql.includes("SET mode='human'"))).toBe(true);
+  });
   it('loads human and assistant context without double-counting a spoken reply as text plus audio',async()=>{
     const mock=setup({voice_replies:true,body:'Could we continue our earlier discussion?',welcome_sent_at:'2026-11-18T07:00:00Z'});
     await mock.worker.runOnce();
@@ -260,7 +346,32 @@ it('registration guidance uses configured web origin without changing account or
   await mock.worker.runOnce();
   const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
   expect(outgoing?.parameters[3]).toContain(configured||'https://app.chatmeup.online');
-  expect(outgoing?.parameters[3]).toContain('ChatMeUp');
+  expect(outgoing?.parameters[3]).toContain('Citizenvoice');
   expect(mock.calls.some(c=>c.sql.includes('DELETE FROM security.whatsapp'))).toBe(false);
  }
+});
+
+describe('Citizenvoice receipt dispatch',()=>{
+  const channelId='12345678-1234-1234-1234-123456789abc',operation='ngndata_'+'a'.repeat(48);
+  const approval={user_id:'user-1',idempotency_key:'approved_original_key',bundle_id:'MTN:DATA',recipient_phone:'08012345678',reviewed_cost_kobo:10000,operation_id:operation};
+  const requestId='wa_data_'+createHash('sha256').update('tenant-1:'+approval.user_id+':'+approval.idempotency_key).digest('hex');
+  const body='Citizenvoice Buy Data receipt: MTN:DATA for ••••5678. Amount: ₦100.00. Status: delivered. Reference: '+operation+'.';
+  const receipt={kind:'send',direction:'outbound',channel_id:channelId,operator_request_id:requestId,body,role_level:4,permissions:['receipts']};
+  const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId};
+  it('permits the exact verified receipt while the conversation is in AI mode',async()=>{
+    const mock=setup(receipt,{env,receiptApproval:approval});
+    await mock.worker.runOnce();
+    expect(mock.send).toHaveBeenCalledWith(channelId,row.customer_wa_id,body);
+  });
+  it('rejects revoked or missing approval and unqualified channels',async()=>{
+    for(const options of [{env},{env:{},receiptApproval:approval}]){
+      const mock=setup(receipt,options);await mock.worker.runOnce();
+      expect(mock.send).not.toHaveBeenCalled();
+      expect(mock.calls.some(c=>c.parameters.includes('receipt_authorization_unavailable'))).toBe(true);
+    }
+  });
+  it('rejects altered receipt content',async()=>{
+    const mock=setup({...receipt,body:body.replace('₦100.00','₦999.00')},{env,receiptApproval:approval});
+    await mock.worker.runOnce();expect(mock.send).not.toHaveBeenCalled();
+  });
 });

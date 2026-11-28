@@ -20,6 +20,7 @@ import {installNgnCallRelay,createNgnCallRelay} from './ngn_calls/relay.js';
 import {NgnCallRelayError} from './ngn_calls/errors.js';
 import {registerNgnDataCatalogueRoutes,type NgnDataCataloguePorts} from './ngn_data/data_catalogue_routes.js';
 import {registerNgnDataPurchaseRoutes,type NgnDataPurchaseRoutes} from './ngn_data/data_purchase_routes.js';
+import {registerNgnBillRoutes,type NgnBillRoutes} from './ngn_bills/routes.js';
 import {registerOfficialMediaRoutes} from './official_media.js';
 import {registerGbRetainedFinanceRoutes,type GbRetainedFinancePorts} from './gb_wallet/retained_finance_routes.js';
 import {registerUsernameRoutes,type UsernamePorts} from './usernames.js';
@@ -158,6 +159,7 @@ export interface GatewayAppOptions {
   readonly ngnCallRelay?: ReturnType<typeof createNgnCallRelay>;
   readonly ngnDataCatalogue?: NgnDataCataloguePorts;
   readonly ngnDataPurchases?: NgnDataPurchaseRoutes;
+  readonly ngnBills?: NgnBillRoutes;
   readonly gbWalletSummary?: GbWalletSummaryPorts;
   readonly gbWalletActivity?: GbActivityPorts;
   readonly gbRetainedFinance?:GbRetainedFinancePorts;
@@ -506,6 +508,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
   if(options.ngnCallRelay)installNgnCallRelay(app,options.ngnCallRelay);
   if(options.ngnDataCatalogue)registerNgnDataCatalogueRoutes(app,options.ngnDataCatalogue);
   if(options.ngnDataPurchases)registerNgnDataPurchaseRoutes(app,options.ngnDataPurchases);
+  if(options.ngnBills)registerNgnBillRoutes(app,options.ngnBills);
   if (options.gbDataPurchases) registerGbDataPurchaseRoutes(app, options.gbDataPurchases);
   if (options.ngnWallet) registerNgnWalletRoutes(app, options.ngnWallet);
   if (options.billstackFunding) registerBillstackFundingRoutes(app, options.billstackFunding);
