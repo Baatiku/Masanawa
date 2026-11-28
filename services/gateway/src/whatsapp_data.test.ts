@@ -59,6 +59,35 @@ describe('WhatsApp Buy Data Gateway authority',()=>{
       expect(pay).not.toHaveBeenCalled();
     }finally{await app.close();}
   });
+  it('blocks a replacement purchase across linked conversations before touching canonical purchase services',async()=>{
+    const threadId='6c7eb432-2250-4d76-8ae4-17a41bbc92ca';
+    const actor={tenantId:'tenant_1',userId:'user_1'};
+    const pay=vi.fn(),read=vi.fn(),approved=vi.fn();
+    const query=vi.fn(async(sql:string,parameters:unknown[]=[])=>{
+      if(sql.includes('SELECT t.thread_id FROM security.whatsapp_account_links'))return {rows:[{thread_id:threadId}]};
+      if(sql.includes("state IN ('requested','pending') LIMIT 1")){
+        expect(parameters).toEqual([actor.tenantId,actor.userId]);return {rows:[{}]};
+      }
+      return {rows:[]};
+    });
+    const app=Fastify();
+    try{
+      registerWhatsAppDataRoutes(app,{pool:{query,connect:async()=>({query,release:()=>undefined})} as never,
+        authorize:async()=>actor,beforeWrite:async()=>undefined,
+        catalogue:{authorize:async()=>actor,approved,liveItems:async()=>[]},
+        purchases:{authorize:async()=>actor,service:{pay,read,approved} as never}});
+      const buy=await app.inject({method:'POST',url:'/v1/whatsapp/link/data/buy',payload:{
+        threadId,bundleId:'MTN:DATA',version:'v1',recipientPhone:'08012345678',
+        idempotencyKey:'wa_replacement_1234567890',reviewedCostKobo:10000}});
+      expect(buy.statusCode).toBe(409);
+      expect(buy.json()).toEqual({error:'whatsapp_purchase_unresolved'});
+      expect(query.mock.calls.some(c=>c[0].includes('INSERT INTO security.whatsapp_purchase_approvals'))).toBe(false);
+      expect(query.mock.calls.some(c=>c[0].includes('pg_advisory_xact_lock'))).toBe(true);
+      const recent=await app.inject({method:'GET',url:'/v1/whatsapp/link/data/recent?threadId='+threadId});
+      expect(recent.json()).toMatchObject({purchases:[],accountHasUnresolved:true});
+      expect(pay).not.toHaveBeenCalled();expect(read).not.toHaveBeenCalled();expect(approved).not.toHaveBeenCalled();
+    }finally{await app.close();}
+  });
   it('debits only after signed-in approval and does not resend the same provider purchase on retry',async()=>{
     const threadId='6c7eb432-2250-4d76-8ae4-17a41bbc92ca',key='wa_approved_1234567890123456';
     const bundle={version:'v1',country:'NG' as const,network:'MTN' as const,billerCode:'MTN',itemCode:'DATA',allowanceGb:1,
