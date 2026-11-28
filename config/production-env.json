@@ -690,6 +690,20 @@
       "description": "Default off. Enable reviewed and licensed publisher RSS metadata ingestion only after migration 0027, an approved unexpired tenant publisher registry and provider/feed qualification. This never authorizes unlicensed BBC or other copyrighted content."
     },
     {
+      "name": "MASANAWA_NGN_BILL_APPROVALS_JSON",
+      "owner": "gateway/billing",
+      "classification": "secret",
+      "requiredIn": [],
+      "description": "Server-reviewed Nigerian biller/item allowlist with amount limits, token requirement and expiry; required when qualified NGN bills are enabled."
+    },
+    {
+      "name": "MASANAWA_NGN_BILLS_ENABLED",
+      "owner": "gateway/billing",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Optional default-off NGN airtime/utility routes. Enable only after verified provider evidence, approved catalogue and acceptance."
+    },
+    {
       "name": "MASANAWA_NGN_CALLS_ENABLED",
       "owner": "gateway",
       "classification": "public",
