@@ -17,3 +17,5 @@ export * from "./talk-live.js";
 export * from "./talk-replay.js";
 
 export * from './public-official.js';
+
+export * from "./platform-contributor.js";
