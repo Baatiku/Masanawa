@@ -130,7 +130,7 @@ async function until(check:()=>Promise<boolean>,timeout=5000){
       expect(setups).toHaveLength(1);
       expect(setups[0]!.setup).toMatchObject({model:'models/fixture-live-model',
         generationConfig:{speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'ApprovedVoice'}}}},
-        systemInstruction:{parts:[{text:'Canonical persona'}]},sessionResumption:{},
+        systemInstruction:{parts:[{text:expect.stringMatching(/^Canonical persona\nSpeak exceptionally calmly/)}]},sessionResumption:{},
       });
       await new Promise(resolve=>setTimeout(resolve,20));
       const closed=once(client,'close');client.close(1000);await closed;

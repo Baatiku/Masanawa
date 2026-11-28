@@ -76,7 +76,8 @@ export function createNgnCallReviewService(ports:NgnCallPorts){
       if(!approved||!approved.version||approved.version.length>160)fail('masana_unavailable',404);
       const billing=await ports.pricing?.(actor)??{billingEnabled:false,replyKobo:200,callKoboPerStartedSecond:100,revision:0};
       const rateKoboPerStartedSecond=billing.billingEnabled?billing.callKoboPerStartedSecond:0;
-      let maxConnectedSeconds=input.expectedSeconds;
+      // Free calls must not inherit the web client's one-minute paid quote.
+      let maxConnectedSeconds=rateKoboPerStartedSecond===0?3600:input.expectedSeconds;
       if(rateKoboPerStartedSecond>0){
         const balance=await ports.balance(actor);
         if(!balance)fail('balance_unavailable',503);

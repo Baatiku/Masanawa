@@ -8,7 +8,8 @@ type Actor={tenantId:string;userId:string};
 export type CivicRatingPorts={pool:Pool;publicTenantId?:string;authorize:(authorization:string|undefined)=>Promise<Actor>;beforeWrite:(authorization:string|undefined)=>Promise<unknown>};
 export const CIVIC_RATING_MINIMUM=20;
 export const CIVIC_EARLY_MINIMUM=5;
-export const CIVIC_RATING_CONSENT=1;
+export const CIVIC_RATING_CONSENT=2;
+const LEGACY_CIVIC_RATING_CONSENT=1;
 const idPattern=/^character_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 class RatingError extends Error{constructor(readonly statusCode:number,readonly code:string){super(code);}}
 export function validCivicRatingBody(value:unknown):value is {score:number|null;consentVersion?:number}{
@@ -16,7 +17,7 @@ export function validCivicRatingBody(value:unknown):value is {score:number|null;
  const p=value as Record<string,unknown>;
  if(Object.keys(p).some(k=>k!=='score'&&k!=='consentVersion'))return false;
  if(p.score===null)return p.consentVersion===undefined;
- return typeof p.score==='number'&&Number.isInteger(p.score)&&p.score>=1&&p.score<=5&&p.consentVersion===CIVIC_RATING_CONSENT;
+ return typeof p.score==='number'&&Number.isInteger(p.score)&&p.score>=1&&p.score<=5&&(p.consentVersion===CIVIC_RATING_CONSENT||p.consentVersion===LEGACY_CIVIC_RATING_CONSENT);
 }
 /** The score represents voluntary platform participants, not a population poll.
  * Low counts are suppressed; coarse buckets reduce disclosure of small changes. */
@@ -25,6 +26,19 @@ export function publicRatingSummary(histogram:readonly number[]){
  const count=one+two+three+four+five;
  if(count<CIVIC_RATING_MINIMUM)return {published:false,minimum:CIVIC_RATING_MINIMUM,count:null,average:null,approval:null};
  return {published:true,minimum:CIVIC_RATING_MINIMUM,count:Math.floor(count/10)*10,average:Math.round((one+2*two+3*three+4*four+5*five)/count*10)/10,approval:Math.round(((four+five)/count)*20)*5};
+}
+/** Live profile results count every active participating account. Historical
+ * rankings keep their existing coarse publication threshold separately. */
+export function liveProfileRatingSummary(histogram:readonly number[]){
+ const [one=0,two=0,three=0,four=0,five=0]=histogram;
+ const count=one+two+three+four+five;
+ if(count===0)return {published:false,minimum:1,count:null,average:null,approval:null};
+ return {published:true,minimum:1,count,average:Math.round((one+2*two+3*three+4*four+5*five)/count*10)/10,approval:Math.round((four+five)/count*100)};
+}
+/** Legacy participants consented to coarse-only publication. Do not retroactively
+ * expose their votes through the live, exact-count profile meter. */
+export function selectedProfileRatingSummary(all:readonly number[],live:readonly number[]){
+ return live.some(n=>n>0)||!all.some(n=>n>0)?liveProfileRatingSummary(live):publicRatingSummary(all);
 }
 const eligibleSubjectsSql=`
  SELECT c.character_id, v.constitution->'disclosurePolicy'->>'civicPersonId' AS person_id, v.constitution->'disclosurePolicy'->>'civicAgencyId' AS agency_id, v.constitution->'publicOfficial'->>'officialName' AS official_name, CASE WHEN v.constitution->'disclosurePolicy'->>'representation'='independent_civic_ai_guide'
@@ -84,8 +98,6 @@ async function publicSubject(db:Query,tenant:string,subject:string){
  const row=matches.rows[0]!;
  return row;
 }
-/** A historical band is published once, only after the UTC observation day.
- * It is never recalculated or accompanied by a small-cohort count. */
 async function readEarlyBand(db:Query,tenant:string,id:string,measure:'record'|'confidence'){
  const row=(await db.query<{low:number;asOf:string}>(`
   SELECT band_low AS low,to_char(observed_day,'YYYY-MM-DD') AS "asOf"
@@ -97,33 +109,33 @@ async function readEarlyBand(db:Query,tenant:string,id:string,measure:'record'|'
 async function readPublicSummary(db:Query,tenant:string,subject:string,confidence=false){
  const row=await publicSubject(db,tenant,subject);
  if(confidence&&row.kind!=='person')throw new RatingError(404,'civic_rating_subject_unavailable');
- const result=await db.query<{score:number;count:number}>(`
- SELECT x.score,count(*)::integer AS count FROM ${confidence?'agents.civic_leadership_confidence':'agents.civic_ratings'} x
+ const result=await db.query<{score:number;count:number;live_count:number}>(`
+ SELECT x.score,count(*)::integer AS count,count(*) FILTER(WHERE x.consent_version=2)::integer AS live_count FROM ${confidence?'agents.civic_leadership_confidence':'agents.civic_ratings'} x
  JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active'
  WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[tenant,row.character_id]);
- const histogram=[0,0,0,0,0];for(const r of result.rows)histogram[r.score-1]=r.count;
- const {published,minimum,count,approval}=publicRatingSummary(histogram);
+ const histogram=[0,0,0,0,0],live=[0,0,0,0,0];for(const r of result.rows){histogram[r.score-1]=r.count;live[r.score-1]=r.live_count;}
+ const {published,minimum,count,approval}=selectedProfileRatingSummary(histogram,live);
  // Never expose account identity, personal rating, precise score mean or raw histogram.
- return {kind:row.kind,published,minimum,count,approval,...(published?{}:await readEarlyBand(db,tenant,row.character_id,confidence?'confidence':'record'))};
+ return {kind:row.kind,published,minimum,count,approval,...(!published&&minimum===20?await readEarlyBand(db,tenant,row.character_id,confidence?'confidence':'record'):{})};
 }
 
 async function readSummary(db:Query,actor:Actor,id:string){
  const eligible=await db.query<{kind:'person'|'agency'}>(eligibleSql,[actor.tenantId,id]);
  if(!eligible.rows[0])throw new RatingError(404,'civic_rating_subject_unavailable');
- const result=await db.query<{score:number;count:number}>(`SELECT x.score,count(*)::integer AS count FROM agents.civic_ratings x JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active' WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[actor.tenantId,id]);
- const own=await db.query<{score:number}>(`SELECT score FROM agents.civic_ratings WHERE tenant_id=$1 AND user_id=$2 AND character_id=$3`,[actor.tenantId,actor.userId,id]);
- const histogram=[0,0,0,0,0];for(const r of result.rows){histogram[r.score-1]=r.count;}
- const summary=publicRatingSummary(histogram);
- return {kind:eligible.rows[0].kind,myRating:own.rows[0]?.score??null,...summary,...(summary.published?{}:await readEarlyBand(db,actor.tenantId,id,'record'))};
+ const result=await db.query<{score:number;count:number;live_count:number}>(`SELECT x.score,count(*)::integer AS count,count(*) FILTER(WHERE x.consent_version=2)::integer AS live_count FROM agents.civic_ratings x JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active' WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[actor.tenantId,id]);
+ const own=await db.query<{score:number;consent_version:number}>(`SELECT score,consent_version FROM agents.civic_ratings WHERE tenant_id=$1 AND user_id=$2 AND character_id=$3`,[actor.tenantId,actor.userId,id]);
+ const histogram=[0,0,0,0,0],live=[0,0,0,0,0];for(const r of result.rows){histogram[r.score-1]=r.count;live[r.score-1]=r.live_count;}
+ const summary=selectedProfileRatingSummary(histogram,live);
+ return {kind:eligible.rows[0].kind,myRating:own.rows[0]?.score??null,myLiveConsent:own.rows[0]?.consent_version===2,...summary,...(!summary.published&&summary.minimum===20?await readEarlyBand(db,actor.tenantId,id,'record'):{})};
 }
 async function readConfidence(db:Query,actor:Actor,id:string){
  const eligible=await db.query<{kind:'person'|'agency'}>(eligibleSql,[actor.tenantId,id]);
  if(eligible.rows[0]?.kind!=='person')throw new RatingError(404,'civic_rating_subject_unavailable');
- const result=await db.query<{score:number;count:number}>(`SELECT x.score,count(*)::integer AS count FROM agents.civic_leadership_confidence x JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active' WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[actor.tenantId,id]);
- const own=await db.query<{score:number}>(`SELECT score FROM agents.civic_leadership_confidence WHERE tenant_id=$1 AND user_id=$2 AND character_id=$3`,[actor.tenantId,actor.userId,id]);
- const histogram=[0,0,0,0,0];for(const r of result.rows)histogram[r.score-1]=r.count;
- const summary=publicRatingSummary(histogram);
- return {kind:'person',myRating:own.rows[0]?.score??null,...summary,...(summary.published?{}:await readEarlyBand(db,actor.tenantId,id,'confidence'))};
+ const result=await db.query<{score:number;count:number;live_count:number}>(`SELECT x.score,count(*)::integer AS count,count(*) FILTER(WHERE x.consent_version=2)::integer AS live_count FROM agents.civic_leadership_confidence x JOIN identity.users u ON u.tenant_id=x.tenant_id AND u.user_id=x.user_id AND u.state='active' WHERE x.tenant_id=$1 AND x.character_id=$2 GROUP BY x.score`,[actor.tenantId,id]);
+ const own=await db.query<{score:number;consent_version:number}>(`SELECT score,consent_version FROM agents.civic_leadership_confidence WHERE tenant_id=$1 AND user_id=$2 AND character_id=$3`,[actor.tenantId,actor.userId,id]);
+ const histogram=[0,0,0,0,0],live=[0,0,0,0,0];for(const r of result.rows){histogram[r.score-1]=r.count;live[r.score-1]=r.live_count;}
+ const summary=selectedProfileRatingSummary(histogram,live);
+ return {kind:'person',myRating:own.rows[0]?.score??null,myLiveConsent:own.rows[0]?.consent_version===2,...summary,...(!summary.published&&summary.minimum===20?await readEarlyBand(db,actor.tenantId,id,'confidence'):{})};
 }
 /** Daily mature snapshots and a single delayed early band. No individual IDs, raw scores or inferred past results. */
 export async function captureCivicAssessmentHistory(pool:Pool,tenant:string){
@@ -255,7 +267,7 @@ export function registerCivicRatingRoutes(app:FastifyInstance,ports:CivicRatingP
    if(eligible.rows[0]?.kind!=='person')throw new RatingError(404,'civic_rating_subject_unavailable');
    await consumeAssessmentWrite(client,actor);
    await client.query(`INSERT INTO agents.civic_leadership_confidence(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,$4,$5)
-    ON CONFLICT(tenant_id,user_id,character_id) DO UPDATE SET score=EXCLUDED.score,consent_version=EXCLUDED.consent_version,updated_at=clock_timestamp()`,[actor.tenantId,actor.userId,id,body.score,CIVIC_RATING_CONSENT]);
+    ON CONFLICT(tenant_id,user_id,character_id) DO UPDATE SET score=EXCLUDED.score,consent_version=EXCLUDED.consent_version,updated_at=clock_timestamp()`,[actor.tenantId,actor.userId,id,body.score,body.consentVersion]);
    return readConfidence(client,actor,id);
   });
  }));
@@ -279,7 +291,7 @@ export function registerCivicRatingRoutes(app:FastifyInstance,ports:CivicRatingP
    if(!(await client.query(eligibleSql,[actor.tenantId,id])).rows.length)throw new RatingError(404,'civic_rating_subject_unavailable');
    await consumeAssessmentWrite(client,actor);
    await client.query(`INSERT INTO agents.civic_ratings(tenant_id,user_id,character_id,score,consent_version) VALUES($1,$2,$3,$4,$5)
-    ON CONFLICT(tenant_id,user_id,character_id) DO UPDATE SET score=EXCLUDED.score,consent_version=EXCLUDED.consent_version,updated_at=clock_timestamp()`,[actor.tenantId,actor.userId,id,body.score,CIVIC_RATING_CONSENT]);
+    ON CONFLICT(tenant_id,user_id,character_id) DO UPDATE SET score=EXCLUDED.score,consent_version=EXCLUDED.consent_version,updated_at=clock_timestamp()`,[actor.tenantId,actor.userId,id,body.score,body.consentVersion]);
    return readSummary(client,actor,id);
   });
  }));
