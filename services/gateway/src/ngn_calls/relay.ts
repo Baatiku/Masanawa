@@ -37,14 +37,17 @@ export function createRelayLeaseId(entropy:Uint8Array):string {
 }
 
 
-/** Call duration is a signed, persisted admission limit independent of billing.
- * Zero-priced calls have no wallet hold but still have a finite time budget. */
-export function admissionHasTimeRemaining(admission: Pick<NgnCallAdmission, "verifiedConnectedMs" | "maxConnectedSeconds">): boolean {
+/** Standard free calls renew through the existing authenticated heartbeat;
+ * paid and explicitly short internal admissions keep their signed duration. */
+export function renewableFreeAdmission(admission: Pick<NgnCallAdmission, "rateKoboPerStartedSecond" | "maxConnectedSeconds">): boolean {
+  return admission.rateKoboPerStartedSecond===0&&admission.maxConnectedSeconds===3600;
+}
+export function admissionHasTimeRemaining(admission: Pick<NgnCallAdmission, "verifiedConnectedMs" | "maxConnectedSeconds" | "rateKoboPerStartedSecond">): boolean {
   return Number.isSafeInteger(admission.maxConnectedSeconds) &&
     admission.maxConnectedSeconds >= 1 &&
     Number.isSafeInteger(admission.verifiedConnectedMs) &&
     admission.verifiedConnectedMs >= 0 &&
-    admission.verifiedConnectedMs < admission.maxConnectedSeconds * 1000;
+    (renewableFreeAdmission(admission)||admission.verifiedConnectedMs < admission.maxConnectedSeconds * 1000);
 }
 
 /** Capability and provider tokens exist only in this process's bounded memory.
@@ -184,7 +187,7 @@ export function createNgnCallRelay(options:RelayOptions){
       if(connected||stopping)return;
       await assertAccess(ticket);
       if(stopping)return;
-      fundedDeadlineAt=now().getTime()+row.maxConnectedSeconds*1000-row.verifiedConnectedMs;
+      fundedDeadlineAt=renewableFreeAdmission(row)?undefined:now().getTime()+row.maxConnectedSeconds*1000-row.verifiedConnectedMs;
       await options.store.connected(ticket.actor,ticket.id,lease);
       if(stopping)return;
       connected=true;
@@ -192,7 +195,7 @@ export function createNgnCallRelay(options:RelayOptions){
       if(resumeHandle)resumptions.set(ticket.id,{handle:resumeHandle,expires:now().getTime()+30000});
       clearTimeout(setupDeadline);
       lastProof=now().getTime();
-      deadline=setTimeout(()=>{void stop(true,true)},Math.max(0,fundedDeadlineAt-now().getTime()));
+      if(fundedDeadlineAt!==undefined)deadline=setTimeout(()=>{void stop(true,true)},Math.max(0,fundedDeadlineAt-now().getTime()));
       heartbeat=setInterval(()=>{
         if(now().getTime()-lastProof>=14000){void stop(false,false);return;}
         if(provider.readyState===WebSocket.OPEN)provider.ping();
