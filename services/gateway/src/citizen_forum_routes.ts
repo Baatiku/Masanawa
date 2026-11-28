@@ -22,6 +22,17 @@ export function validForumTopic(v:unknown):v is {id:string;room:string;title:str
  if(!v||typeof v!=='object'||Array.isArray(v))return false;const b=v as Record<string,unknown>;
  return Object.keys(b).every(k=>['id','room','title','body','kind','jurisdiction','feeKobo','feeRevision'].includes(k))&&typeof b.id==='string'&&uuid.test(b.id)&&!channelFor(b.id.toLowerCase())&&FORUM_ROOMS.some(r=>r.id===b.room)&&validText(b.title,10,160)&&validText(b.body,30,4000)&&typeof b.kind==='string'&&kinds.includes(b.kind)&&validText(b.jurisdiction,2,100)&&((b.feeKobo===undefined&&b.feeRevision===undefined)||(typeof b.feeKobo==='number'&&Number.isSafeInteger(b.feeKobo)&&b.feeKobo>=0&&b.feeKobo<=10000000&&typeof b.feeRevision==='number'&&Number.isSafeInteger(b.feeRevision)&&b.feeRevision>=0));
 }
+export function parseForumTopicQuery(value:unknown){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw new ForumError(400,'invalid_query');
+ const v=value as Record<string,unknown>;
+ const optional=(name:string,max:number):string|null=>{const x=v[name];if(x===undefined||x==='')return null;if(typeof x!=='string'||x.length>max)throw new ForumError(400,'invalid_query');return x.trim()||null;};
+ const room=optional('room',100),kind=optional('kind',40),jurisdiction=optional('jurisdiction',100),query=optional('query',100),sort=optional('sort',20);
+ if(room&&!FORUM_ROOMS.some(x=>x.id===room))throw new ForumError(400,'invalid_room');
+ if(kind&&!kinds.includes(kind)||sort&&sort!=='recent'&&sort!=='trending')throw new ForumError(400,'invalid_query');
+ const raw=optional('offset',5);if(raw!==null&&!/^\d+$/.test(raw))throw new ForumError(400,'invalid_query');
+ const offset=Number(raw||0);if(!Number.isInteger(offset)||offset<0||offset>10000)throw new ForumError(400,'invalid_query');
+ return {room,kind,jurisdiction,query,sort:sort||'recent',offset};
+}
 export const normalizeForumText=(s:string)=>s.trim().replace(/\s+/g,' ');
 export function registerCitizenForum(app:FastifyInstance,ports:CivicRatingPorts){
  const db=ports.pool,tenant=ports.publicTenantId;
@@ -62,10 +73,9 @@ export function registerCitizenForum(app:FastifyInstance,ports:CivicRatingPorts)
   return {periodDays:7,asOf:new Date().toISOString(),rooms:rows.rows.map(row=>({...row,participants:row.participants>=5?row.participants:null})),weekly};
  }));
  app.get('/v1/forum/topics',async(q,r)=>fail(r,async()=>{
-  const v=q.query as {room?:string;sort?:string;offset?:string;query?:string};const room=v.room||null;if(room&&!FORUM_ROOMS.some(x=>x.id===room))throw new ForumError(400,'invalid_room');
-  const offset=Number(v.offset||0);if(!Number.isInteger(offset)||offset<0||offset>10000||typeof v.query==='string'&&v.query.length>100)throw new ForumError(400,'invalid_query');
+  const v=parseForumTopicQuery(q.query),{room,kind,jurisdiction,query,offset}=v;
   const order=v.sort==='trending'?'participants DESC,replies DESC,t.created_at DESC,t.id DESC':'t.created_at DESC,t.id DESC';
-  const result=await db.query(`SELECT ${publicFields},${counts} FROM agents.forum_topics t WHERE ${visible} AND ($2::text IS NULL OR t.room=$2) AND (($3::text IS NULL AND NOT t.system_channel) OR ($3::text IS NOT NULL AND ((NOT t.system_channel AND (strpos(lower(t.title),lower($3))>0 OR strpos(lower(t.body),lower($3))>0)) OR EXISTS(SELECT 1 FROM agents.forum_messages m JOIN identity.users u ON u.tenant_id=m.tenant_id AND u.user_id=m.user_id AND u.state='active' WHERE m.tenant_id=t.tenant_id AND m.topic_id=t.id AND m.state='published' AND strpos(lower(m.body),lower($3))>0)))) ORDER BY ${order} LIMIT 31 OFFSET $4`,[tenant,room,v.query||null,offset]);return {topics:result.rows.slice(0,30),nextOffset:result.rows.length>30?offset+30:null};
+  const result=await db.query(`SELECT ${publicFields},${counts} FROM agents.forum_topics t WHERE ${visible} AND ($2::text IS NULL OR t.room=$2) AND ($5::text IS NULL OR t.kind=$5) AND ($6::text IS NULL OR lower(t.jurisdiction)=lower($6)) AND (($3::text IS NULL AND NOT t.system_channel) OR ($3::text IS NOT NULL AND ((NOT t.system_channel AND (strpos(lower(t.title),lower($3))>0 OR strpos(lower(t.body),lower($3))>0)) OR EXISTS(SELECT 1 FROM agents.forum_messages m JOIN identity.users u ON u.tenant_id=m.tenant_id AND u.user_id=m.user_id AND u.state='active' WHERE m.tenant_id=t.tenant_id AND m.topic_id=t.id AND m.state='published' AND strpos(lower(m.body),lower($3))>0)))) ORDER BY ${order} LIMIT 31 OFFSET $4`,[tenant,room,query,offset,kind,jurisdiction]);return {topics:result.rows.slice(0,30),nextOffset:result.rows.length>30?offset+30:null};
  }));
  app.get('/v1/forum/community',async(q,r)=>fail(r,async()=>{
   const room=(q.query as {room?:unknown}).room;
