@@ -106,13 +106,16 @@ export function createAiEditorialRepository(pool:Pool){
    WHERE tenant_id=$1 AND revision=$4 RETURNING enabled,revision`,[tenant,enabled,actor,revision]);
   if(!r.rows[0])throw new AiEditorialConflict();return r.rows[0];
  },
- async queue(tenant:string){
+ async queue(tenant:string,state:"all"|"pending"|"draft"|"abstained"|"published"|"withdrawn"="all",offset=0){
+  if(!["all","pending","draft","abstained","published","withdrawn"].includes(state)||!Number.isSafeInteger(offset)||offset<0||offset>10000)throw new AiEditorialConflict();
   const r=await pool.query(`SELECT e.post_id::text AS "postId",e.content_hash AS "contentHash",e.state,e.revision,e.body,
    e.contributor_id AS "contributorId",e.source_url AS "sourceUrl",a.headline,a.summary,a.category,
    e.updated_at AS "updatedAt",g.state AS "generationState"
    FROM feed.ai_editorial_assessments e ${joins}
    LEFT JOIN feed.ai_editorial_generation_attempts g ON g.tenant_id=e.tenant_id AND g.post_id=e.post_id AND g.content_hash=e.content_hash
-   WHERE e.tenant_id=$1 AND ${eligible} ORDER BY CASE e.state WHEN 'pending' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,e.created_at DESC LIMIT 80`,[tenant]);
+   WHERE e.tenant_id=$1 AND ${eligible} AND ($2::text='all' OR e.state=$2)
+   ORDER BY CASE e.state WHEN 'draft' THEN 0 WHEN 'published' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,e.updated_at DESC,e.post_id,e.content_hash
+   LIMIT 41 OFFSET $3`,[tenant,state,offset]);
   return r.rows;
  },
  async review(tenant:string,actor:string,v:{postId:string;contentHash:string;revision:number;action:"draft"|"abstain"|"publish"|"withdraw";reason:string;contributorId?:string;body?:string}){
