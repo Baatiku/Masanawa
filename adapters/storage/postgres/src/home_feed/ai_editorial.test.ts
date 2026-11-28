@@ -45,6 +45,9 @@ describe("AI editorial state and source revision integrity",()=>{
    expect(model).toHaveBeenCalledOnce();
    expect(await repo.read("tenant_a",id)).toBeNull();
    const row=(await repo.queue("tenant_a")).find(x=>x.postId===id)!;
+   expect((await repo.queue("tenant_a","draft")).map(x=>x.postId)).toEqual([id]);
+   expect((await repo.queue("tenant_a","abstained")).map(x=>x.postId)).toEqual([id2]);
+   expect(await repo.queue("tenant_a","draft",40)).toEqual([]);
    expect(row.state).toBe("draft");
    expect(row.contributorId).toMatch(/^cv-ai-/);
    const decision={postId:id,contentHash:hash,revision:Number(row.revision),action:"publish" as const,reason:"Checked against the publisher source"};
