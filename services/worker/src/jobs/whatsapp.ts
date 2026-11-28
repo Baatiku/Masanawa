@@ -7,6 +7,7 @@ import {encryptLinkedSecret} from './whatsapp_linked.js';
 import {formatWhatsAppTranscript,generateLiveReply,LiveProviderError,withGeminiKeyPool} from './whatsapp_live.js';
 import {resolveWhatsAppLiveVoice} from './whatsapp_voices.js';
 import {canReadCivicGuidance,civicGuidanceSelector,getCivicGuidance} from './citizenvoice_civic.js';
+import {recentServiceTasks,serviceTaskCommand} from './citizenvoice_tasks.js';
 import {availableCitizenvoiceSkills,citizenvoiceCapabilityInstructions,citizenvoiceIntent,citizenvoiceReplyLanguage,hasDeliveredNewsContext,isNewsStateFollowup,getCitizenvoiceNews,isCitizenvoicePilot,requestedNewsState,wantsAccountLink,wantsAccountRegistration,wantsData} from './citizenvoice_whatsapp.js';
 
 type Row = {
@@ -289,6 +290,29 @@ export function createWhatsAppWorker(input:Input){
       const ha=citizenvoiceReplyLanguage(row.language,body)==='ha';
       const canReadNews=skills.some(s=>s.id==='news');
       const canReadCivic=canReadCivicGuidance(serviceContext,input.env);
+      const taskCommand=serviceTaskCommand(body);
+      if(taskCommand&&(canReadNews||canReadCivic)){
+        if(!row.remember_context){await enqueueReply(row,ha?'Ba a kunna tarihin tattaunawa ba. Faɗi abin da kake so mu tattauna yanzu.':'Conversation memory is disabled. Tell me which service you need now.','authoritative_text');return;}
+        const history=await input.pool.query(`SELECT m.body,source.body AS source_body FROM security.whatsapp_messages m
+          JOIN security.whatsapp_messages source ON source.message_id=m.reply_to_message_id
+            AND source.tenant_id=m.tenant_id AND source.channel_id=m.channel_id AND source.thread_id=m.thread_id
+            AND source.direction='inbound'
+          WHERE m.tenant_id=$1 AND m.thread_id=$2 AND m.channel_id=$3 AND m.direction='outbound' AND m.kind='text'
+            AND m.delivery_state IN ('sent','delivered','read') AND m.created_at<$4
+            AND m.created_at>=$4::timestamptz-interval '24 hours'
+            AND (m.body LIKE 'Citizenvoice News · %' OR m.body LIKE 'Citizenvoice civic guidance%')
+          ORDER BY m.created_at DESC,m.message_id DESC LIMIT 40`,[row.tenant_id,row.thread_id,row.channel_id,row.inbound_created_at]);
+        const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic});
+        if(taskCommand==='list'){
+          const lines=tasks.map(task=>task.kind==='news'?(ha?'• Labarai: ':'• News: ')+(task.state?.toUpperCase()??'Nigeria')+(ha?' — ci gaba da labarai':' — resume news'):
+            (ha?'• Bayanin haƙƙoƙi da ayyuka — ci gaba da bayani':'• Civic guidance — resume guide'));
+          await enqueueReply(row,lines.length?(ha?'Ayyukan da ka duba kwanan nan:\n':'Recently viewed services:\n')+lines.join('\n'):(ha?'Babu aikin da za a ci gaba da shi a cikin tarihin kwana ɗaya.':'No resumable information services in the last 24 hours.'),'authoritative_text');return;
+        }
+        const task=tasks.find(t=>t.kind===taskCommand);
+        if(task?.kind==='news'){await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.state,call),'authoritative_text');return;}
+        if(task?.kind==='civic'){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call),'authoritative_text');return;}
+        await enqueueReply(row,ha?'Ban samu aikin da za a ci gaba da shi ba. Faɗi abin da kake buƙata.':'I could not find a recent permitted request for that service. Tell me what you need.','authoritative_text');return;
+      }
       if(intent==='none'&&canReadCivic){
         const selector=civicGuidanceSelector(body);
         if(selector){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),selector,call),'authoritative_text');return;}
@@ -306,6 +330,7 @@ export function createWhatsAppWorker(input:Input){
         const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
           (canReadCivic?(ha?'\n• Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)':'\n• Civic rights and agency service guides (guide rights)'):'')+
+          (row.remember_context&&(canReadNews||canReadCivic)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+
           (ha?'\n\nFaɗa min abin da kake buƙata.':'\n\nTell me what you need in your own words.');
         await enqueueReply(row,menu,'authoritative_text');return;
       }
