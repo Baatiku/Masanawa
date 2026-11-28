@@ -375,3 +375,10 @@ describe('Citizenvoice receipt dispatch',()=>{
     await mock.worker.runOnce();expect(mock.send).not.toHaveBeenCalled();
   });
 });
+
+it('uses Hausa for a greeting-only assistant and does not invent a service capability',async()=>{
+ const mock=setup({body:'Sannu',language:'auto',permissions:['greet']});
+ await mock.worker.runOnce();
+ const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
+ expect(outgoing?.parameters[3]).toContain('Me zan iya taimaka maka');expect(outgoing?.parameters[3]).not.toContain('How may I help');
+});

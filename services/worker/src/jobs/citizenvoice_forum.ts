@@ -33,12 +33,12 @@ const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.
 // Never copy phone numbers, email addresses, links, or long digit sequences.
 const title=(v:unknown)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/https?:\/\/\S+|www\.\S+|[^\s@]+@[^\s@]+\.[^\s@]+/gi,'[redacted]').replace(/(?:\+?\d[\s().-]*){7,}/g,'[redacted]').trim().slice(0,160):'';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-export function renderForum(payload:unknown,selector:Selector,origin:string):string|null{
+export function renderForum(payload:unknown,selector:Selector,origin:string,ha=false):string|null{
  const d=object(payload);
  if(selector.kind==='rooms'){
   if(!Array.isArray(d.rooms)||d.moderated!==true)return null;
   const items=d.rooms.slice(0,50).flatMap(x=>{const a=object(x),id=rooms.find(r=>r===a.id),name=title(a.name);return id&&name?[name+' — forum '+id]:[];});
-  return items.length?'Citizenvoice Forum · Service rooms\n\n'+items.join('\n')+'\n\nReply with a room command to view published topics.':null;
+  return items.length?'Citizenvoice Forum · Service rooms\n\n'+items.join('\n')+(ha?'\n\nRubuta umarnin ɗakin da kake so domin ganin batutuwan da aka wallafa.':'\n\nReply with a room command to view published topics.'):null;
  }
  if(!Array.isArray(d.topics))return null;
  const seen=new Set<string>(),items:string[]=[];
@@ -50,10 +50,10 @@ export function renderForum(payload:unknown,selector:Selector,origin:string):str
   const url=new URL('/',origin);url.searchParams.set('tab','forum');url.searchParams.set('topic',id);
   seen.add(id);items.push(name+'\n'+url.href);if(items.length===3)break;
  }
- return 'Citizenvoice Forum · '+selector.room.toUpperCase()+'\n\n'+(items.length?items.join('\n\n'):'No published topics are available in this room.')+'\n\nThese are citizen discussions, not verified news or official agency statements.';
+ return 'Citizenvoice Forum · '+selector.room.toUpperCase()+'\n\n'+(items.length?items.join('\n\n'):(ha?'Babu batutuwan da aka wallafa a wannan ɗakin.':'No published topics are available in this room.'))+(ha?'\n\nWaɗannan tattaunawar jama’a ne, ba tabbatattun labarai ko sanarwar hukumomi ba.':'\n\nThese are citizen discussions, not verified news or official agency statements.');
 }
-export async function getForum(origin:string,selector:Selector,fetcher:typeof fetch):Promise<string>{
- const failure='Citizenvoice Forum is temporarily unavailable. I cannot retrieve published discussions right now.';
+export async function getForum(origin:string,selector:Selector,fetcher:typeof fetch,ha=false):Promise<string>{
+ const failure=ha?'Ba a samun Forum na Citizenvoice a yanzu. Ban iya samo tattaunawar da aka wallafa ba.':'Citizenvoice Forum is temporarily unavailable. I cannot retrieve published discussions right now.';
  try{
   const url=new URL(selector.kind==='rooms'?'/api/forum/rooms':'/api/forum/topics',origin);
   if(url.protocol!=='https:'||url.username||url.password)return failure;
@@ -63,6 +63,6 @@ export async function getForum(origin:string,selector:Selector,fetcher:typeof fe
   const reader=response.body.getReader(),decoder=new TextDecoder();let bytes=0,raw='';
   try{for(;;){const part=await reader.read();if(part.done)break;bytes+=part.value.byteLength;if(bytes>512000){await reader.cancel();return failure;}raw+=decoder.decode(part.value,{stream:true});}raw+=decoder.decode();}
   finally{reader.releaseLock();}
-  return renderForum(JSON.parse(raw),selector,origin)??failure;
+  return renderForum(JSON.parse(raw),selector,origin,ha)??failure;
  }catch{return failure;}
 }

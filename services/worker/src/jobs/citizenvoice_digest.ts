@@ -1,5 +1,5 @@
 import type {Pool} from '@masanawa/postgres';
-import {availableCitizenvoiceSkills,isCitizenvoicePilot,requestedNewsState,getCitizenvoiceNews} from './citizenvoice_whatsapp.js';
+import {availableCitizenvoiceSkills,isCitizenvoicePilot,requestedNewsState,getCitizenvoiceNews,citizenvoiceReplyLanguage} from './citizenvoice_whatsapp.js';
 import {forumSelector,getForum} from './citizenvoice_forum.js';
 type Context=Parameters<typeof isCitizenvoicePilot>[0];
 type Env=Parameters<typeof isCitizenvoicePilot>[1];
@@ -48,7 +48,7 @@ const joinSql="JOIN security.whatsapp_threads t ON t.tenant_id=s.tenant_id AND t
 export async function queueDailyDigests(pool:Pick<Pool,'query'>,env:Env,origin:string,fetcher:typeof fetch){
  const channels=digestChannels(env);if(!channels.length)return;
  // A single local morning delivery window. Missed days are not replayed.
- const due=await pool.query("SELECT s.*,a.role_level,a.permissions,a.number_purpose,to_char(clock_timestamp() AT TIME ZONE 'Africa/Lagos','YYYY-MM-DD') AS day "+
+ const due=await pool.query("SELECT s.*,a.role_level,a.permissions,a.number_purpose,a.language,(SELECT m.body FROM security.whatsapp_messages m WHERE m.tenant_id=s.tenant_id AND m.channel_id=s.channel_id AND m.thread_id=s.thread_id AND m.message_id=s.consent_message_id AND m.direction='inbound' AND m.kind='text') AS consent_body,to_char(clock_timestamp() AT TIME ZONE 'Africa/Lagos','YYYY-MM-DD') AS day "+
   "FROM security.whatsapp_digest_subscriptions s "+joinSql+" WHERE s.enabled AND s.channel_id=ANY($1::uuid[]) AND s.next_due_at<=clock_timestamp() AND "+allowedSql+
   " AND (clock_timestamp() AT TIME ZONE 'Africa/Lagos')::time BETWEEN time '09:00' AND time '09:59:59' ORDER BY s.next_due_at LIMIT 3",[channels]);
  for(const s of due.rows){
@@ -57,11 +57,12 @@ export async function queueDailyDigests(pool:Pick<Pool,'query'>,env:Env,origin:s
   const selector=kind==='forum'?forumSelector('forum '+String(s.scope)):null;
   const state=kind==='news'&&s.scope!=='national'?requestedNewsState(String(s.scope)):undefined;
   if(kind==='forum'&&!selector||kind==='news'&&s.scope!=='national'&&state!==s.scope)continue;
-  const content=kind==='news'?await getCitizenvoiceNews(origin,state,fetcher):await getForum(origin,selector!,fetcher);
+  const ha=citizenvoiceReplyLanguage(String(s.language??'auto'),String(s.consent_body??''))==='ha';
+  const content=kind==='news'?await getCitizenvoiceNews(origin,state,fetcher,ha):await getForum(origin,selector!,fetcher,ha);
   // No empty or error digests, and never send stale accumulated batches.
   const useful=kind==='news'?content.startsWith('Citizenvoice News · '):content.startsWith('Citizenvoice Forum · ')&&content.includes('/?tab=forum&topic=');
   const key='wa_digest_'+kind+'_'+String(s.consent_message_id)+'_'+String(s.day);
-  const body=content.slice(0,3700)+'\n\nDaily update you requested. Reply unsubscribe '+kind+' to stop.';
+  const body=content.slice(0,3700)+(ha?'\n\nBayanin kullum da ka nema. Rubuta dakatar da '+(kind==='news'?'labarai':'forum')+' domin dakatarwa.':'\n\nDaily update you requested. Reply unsubscribe '+kind+' to stop.');
   await pool.query("WITH advanced AS (UPDATE security.whatsapp_digest_subscriptions SET next_due_at="+nextDay+
    " WHERE tenant_id=$1 AND channel_id=$2 AND thread_id=$3 AND kind=$4 AND enabled AND consent_message_id=$5 AND next_due_at<=clock_timestamp() RETURNING tenant_id,channel_id,thread_id), "+
    "outbound AS (INSERT INTO security.whatsapp_messages(tenant_id,channel_id,thread_id,direction,kind,body,delivery_state,operator_request_id) "+

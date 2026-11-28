@@ -78,3 +78,14 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(f).toHaveBeenCalledWith('https://example.com/api/news?state=kano',expect.objectContaining({redirect:'error'}));
  });
 });
+
+it('localizes source failure and partial feed notices without altering the publisher headline',async()=>{
+ const f=vi.fn(async()=>new Response('',{status:503})) as unknown as typeof fetch;
+ expect(await getCitizenvoiceNews('https://example.com','kano',f,true)).toContain('Ban iya tantance');
+ expect(renderCitizenvoiceNews({items:[]},undefined,Date.now(),true)).toContain('Babu sabbin labaran');
+ const headline='Original publisher headline';
+ const result=renderCitizenvoiceNews({partial:true,items:[{title:headline,publisher:'Publisher',publishedAt:new Date().toISOString(),url:'https://example.com/news'}]},undefined,Date.now(),true);
+ expect(result).toContain(headline);expect(result).toContain('Ba a samun wasu madogaran');
+ expect(citizenvoiceReplyLanguage('auto','Haƙƙin masu haya a Kano')).toBe('ha');
+ expect(citizenvoiceReplyLanguage('auto','Gyara lambar NIN')).toBe('ha');
+});

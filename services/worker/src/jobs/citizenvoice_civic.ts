@@ -33,7 +33,7 @@ export function civicGuidanceSelector(message:string):Selector|null{
 }
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const line=(v:unknown,max:number)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max):'';
-export function renderCivicGuidance(payload:unknown,selector:Selector):string|null{
+export function renderCivicGuidance(payload:unknown,selector:Selector,ha=false):string|null{
  const d=object(payload);
  if((selector.article&&d.article!==selector.article)||(selector.room&&d.room!==selector.room)||!Array.isArray(d.articles))return null;
  const out:string[]=['Citizenvoice civic guidance'];
@@ -43,34 +43,34 @@ export function renderCivicGuidance(payload:unknown,selector:Selector):string|nu
   const title=line(a.title,180),meaning=line(a.meaning,900),reference=line(a.reference,700);
   if(!title||!meaning||!reference)return null;
   const steps=a.steps.slice(0,8).flatMap((s,i)=>{const value=line(s,450);return value?[String(i+1)+'. '+value]:[];});
-  out.push(title,meaning,steps.join('\n'),'Reference: '+reference);
-  const limit=line(a.limit,500);if(limit)out.push('Important: '+limit);
+  out.push(title,meaning,steps.join('\n'),(ha?'Madogara: ':'Reference: ')+reference);
+  const limit=line(a.limit,500);if(limit)out.push((ha?'Muhimmin bayani: ':'Important: ')+limit);
  }else{
   const list=d.articles.slice(0,20).flatMap(x=>{const a=object(x),id=line(a.id,80),title=line(a.title,180);return /^[a-z0-9-]{1,80}$/.test(id)&&title?[title+' — guide '+id]:[];});
   if(!list.length)return null;
-  out.push(list.join('\n'),'Reply with a guide code above for the full procedure.');
+  out.push(list.join('\n'),ha?'Rubuta lambar jagorar da ke sama domin samun cikakken bayani.':'Reply with a guide code above for the full procedure.');
  }
  if(selector.state){
   const jurisdiction=line(d.jurisdiction,60);
   if(!jurisdiction||jurisdiction.toLowerCase().replace(/ /g,'-')!==selector.state||!Array.isArray(d.local))return null;
   const a=object(d.local[0]),title=line(a.title,180),summary=line(a.summary,600),url=line(a.url,500);
-  if(title&&summary&&/^https:\/\/[^\s]+$/.test(url))out.push(jurisdiction+' guidance: '+title+'\n'+summary+'\n'+url+'\nReviewed: '+line(a.checkedAt,40));
-  else out.push('Detailed local guidance is not available for this topic. National guidance does not establish the applicable state law.');
+  if(title&&summary&&/^https:\/\/[^\s]+$/.test(url))out.push(jurisdiction+(ha?' — Jagora: ':' guidance: ')+title+'\n'+summary+'\n'+url+(ha?'\nAn duba: ':'\nReviewed: ')+line(a.checkedAt,40));
+  else out.push(ha?'Babu cikakken bayani na wannan jiha kan batun. Bayanin ƙasa baki ɗaya ba ya tabbatar da dokar da ta shafi wannan jiha.':'Detailed local guidance is not available for this topic. National guidance does not establish the applicable state law.');
  }
  return out.filter(Boolean).join('\n\n').slice(0,3900);
 }
-export async function getCivicGuidance(origin:string,selector:Selector,fetcher:typeof fetch):Promise<string>{
- const failure='Citizenvoice civic guidance is temporarily unavailable. I cannot verify the relevant procedure right now.';
+export async function getCivicGuidance(origin:string,selector:Selector,fetcher:typeof fetch,ha=false):Promise<string>{
+ const failure=ha?'Ba a samun jagororin Citizenvoice a yanzu. Ban iya tabbatar da matakan da suka dace ba.':'Citizenvoice civic guidance is temporarily unavailable. I cannot verify the relevant procedure right now.';
  try{
   const url=new URL('/api/civic-guidance',origin);
   if(url.protocol!=='https:'||url.username||url.password)return failure;
   for(const [k,v] of Object.entries(selector))if(v)url.searchParams.set(k,v);
   const r=await fetcher(url.href,{headers:{Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});
-  if(r.status===404)return 'That guide is not available in the Citizenvoice civic library.';
+  if(r.status===404)return ha?'Babu wannan jagora a rumbun bayanan Citizenvoice.':'That guide is not available in the Citizenvoice civic library.';
   if(!r.ok||!r.headers.get('content-type')?.includes('application/json')||!r.body)return failure;
   const reader=r.body.getReader(),decoder=new TextDecoder();let bytes=0,raw='';
   try{for(;;){const part=await reader.read();if(part.done)break;bytes+=part.value.byteLength;if(bytes>64000){await reader.cancel();return failure;}raw+=decoder.decode(part.value,{stream:true});}raw+=decoder.decode();}
   finally{reader.releaseLock();}
-  return renderCivicGuidance(JSON.parse(raw),selector)??failure;
+  return renderCivicGuidance(JSON.parse(raw),selector,ha)??failure;
  }catch{return failure;}
 }

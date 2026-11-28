@@ -231,7 +231,7 @@ export function createWhatsAppWorker(input:Input){
        (await input.pool.query("SELECT 1 FROM security.whatsapp_digest_subscriptions WHERE tenant_id=$1 AND channel_id=$2 AND thread_id=$3 LIMIT 1",[row.tenant_id,row.channel_id,row.thread_id])).rows.length>0)){
       await changeDigest(input.pool,digestSubject(row),stop);
       if(row.enabled&&row.state==='connected'&&row.mode==='ai'&&row.reply_mode==='always'&&(row.text_replies||row.voice_replies))
-        await enqueueReply(row,row.language==='ha'?'An dakatar da sabbin bayanan da ka yi rajista domin karɓa.':'Your requested subscription updates have been stopped.','authoritative_text');
+        await enqueueReply(row,citizenvoiceReplyLanguage(row.language,row.body??'')==='ha'?'An dakatar da sabbin bayanan da ka yi rajista domin karɓa.':'Your requested subscription updates have been stopped.','authoritative_text');
       else await complete(row.job_id,'completed');
       return;
     }
@@ -361,7 +361,7 @@ export function createWhatsAppWorker(input:Input){
       const compose=forumParticipationSelector(body);
       if(compose&&canOpenForumComposer(serviceContext,input.env)){await enqueueReply(row,forumComposerLink(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),compose,ha),'authoritative_text');return;}
       const forum=forumSelector(body);
-      if(forum&&canReadPublicForum){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),forum,call),'authoritative_text',{kind:'forum',selector:forum});return;}
+      if(forum&&canReadPublicForum){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),forum,call,ha),'authoritative_text',{kind:'forum',selector:forum});return;}
       if(/^(?:resume (?:my )?data purchase|continue (?:my )?data purchase|check data status|ci gaba da sayen data|duba matsayin sayen data)[.!?]*$/i.test(body.trim())){
         await enqueueReply(row,skills.some(s=>s.id==='receipts')?(ha?'Shiga asusunka domin duba ainihin cinikin da ka fara. Kada ka sake biyan kuɗi kafin ka tabbatar da matsayin cinikin farko. ':'Open your signed-in account to recover the original purchase. Do not start a replacement until its status is known. ')+publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)+'/whatsapp/link':(ha?'Ba a kunna duba cinikin data a wannan lamba ba.':'Data purchase recovery is not enabled on this number.'),'authoritative_text');return;
       }
@@ -388,14 +388,14 @@ export function createWhatsAppWorker(input:Input){
         }
         const task=tasks.find(t=>t.kind===taskCommand);
         if(task?.kind==='wallet'&&canHandoffWallet(serviceContext,input.env,task.action)){await enqueueReply(row,walletHandoff(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.action,ha),'authoritative_text',task);return;}
-        if(task?.kind==='news'){await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.state,call),'authoritative_text',task);return;}
-        if(task?.kind==='forum'){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call),'authoritative_text',task);return;}
-        if(task?.kind==='civic'){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call),'authoritative_text',task);return;}
+        if(task?.kind==='news'){await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.state,call,ha),'authoritative_text',task);return;}
+        if(task?.kind==='forum'){await enqueueReply(row,await getForum(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call,ha),'authoritative_text',task);return;}
+        if(task?.kind==='civic'){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),task.selector,call,ha),'authoritative_text',task);return;}
         await enqueueReply(row,ha?'Ban samu aikin da za a ci gaba da shi ba. Faɗi abin da kake buƙata.':'I could not find a recent permitted request for that service. Tell me what you need.','authoritative_text');return;
       }
       if(intent==='none'&&canReadCivic){
         const selector=civicGuidanceSelector(body);
-        if(selector){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),selector,call),'authoritative_text',{kind:'civic',selector});return;}
+        if(selector){await enqueueReply(row,await getCivicGuidance(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),selector,call,ha),'authoritative_text',{kind:'civic',selector});return;}
       }
       if(intent==='none'&&canReadNews&&row.remember_context&&isNewsStateFollowup(body)){
         const previous=await input.pool.query(`SELECT body FROM security.whatsapp_messages
@@ -415,7 +415,7 @@ export function createWhatsAppWorker(input:Input){
       }
       if(intent==='news'&&canReadNews){
         const state=requestedNewsState(body);
-        await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),state,call),'authoritative_text',{kind:'news',...(state?{state}:{})});return;
+        await enqueueReply(row,await getCitizenvoiceNews(publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL),state,call,ha),'authoritative_text',{kind:'news',...(state?{state}:{})});return;
       }
       if(intent==='unsupported'){
         await enqueueReply(row,ha?'Ba a kunna wannan aikin a wannan lambar WhatsApp ba. Ba zan iya gudanar da shi a nan ba.':'That service is not enabled on this WhatsApp number. I cannot carry out that action here.','authoritative_text');return;
@@ -498,13 +498,13 @@ export function createWhatsAppWorker(input:Input){
     if(!allowed(row,'faq')){
       if(greetingOnly&&allowed(row,'greet')){
         const salam=/salam|alaikum|السلام/u.test(body.toLowerCase());
-        const salutation=salam?'Wa alaikum assalam.':row.language==='ha'?'Sannu.':'Hello.';
+        const salutation=salam?'Wa alaikum assalam.':serviceHa?'Sannu.':'Hello.';
         const personal=row.number_purpose==='personal';
-        const person=row.owner_name.trim()||'the owner';
+        const person=row.owner_name.trim()||(serviceHa?'mai wannan lamba':'the owner');
         const intro=row.first_contact?
-          personal?` I am ${row.assistant_name}, helping ${person} with messages.`:
-          ` I am ${row.assistant_name}, Citizenvoice's assistant.`:'';
-        await enqueueReply(row,`${salutation}${intro} How may I help you?`);
+          personal?(serviceHa?` Ni ne ${row.assistant_name}, mataimakin AI na ${person}.`:` I am ${row.assistant_name}, helping ${person} with messages.`):
+          (serviceHa?` Ni ne ${row.assistant_name}, mataimakin AI na Citizenvoice.`:` I am ${row.assistant_name}, Citizenvoice's assistant.`):'';
+        await enqueueReply(row,`${salutation}${intro} ${serviceHa?'Me zan iya taimaka maka da shi?':'How may I help you?'}`);
       }else await complete(row.job_id,'completed');
       return;
     }
