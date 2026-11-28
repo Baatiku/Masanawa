@@ -1,4 +1,4 @@
-import {isCitizenvoicePilot} from './citizenvoice_whatsapp.js';
+import {availableCitizenvoiceSkills,isCitizenvoicePilot} from './citizenvoice_whatsapp.js';
 type Context=Parameters<typeof isCitizenvoicePilot>[0];
 type Env=Parameters<typeof isCitizenvoicePilot>[1];
 // Initial read-only scope: civic service rooms, not electoral or political rooms.
@@ -6,8 +6,7 @@ const rooms=['rights','tenants','police','employment','banking','electricity','e
 type Room=typeof rooms[number];
 type Selector={kind:'rooms'}|{kind:'topics';room:Room};
 export function canReadForum(ctx:Context,env:Env):boolean{
- return isCitizenvoicePilot(ctx,env)&&ctx.roleLevel>=1&&ctx.permissions.includes('faq')&&
-  (env.MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_CHANNELS??'').split(',').map(x=>x.trim()).includes(ctx.channelId);
+ return availableCitizenvoiceSkills(ctx,env).some(skill=>skill.id==='forum');
 }
 export function forumSelector(message:string):Selector|null{
  const s=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
