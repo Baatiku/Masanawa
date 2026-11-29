@@ -45,3 +45,19 @@ describe('NGN signed Send transport',()=>{
   expect((await app.inject({method:'POST',url:'/v1/ngn/wallet/send/confirm',headers,payload:{reviewToken:review.reviewToken,reviewAccepted:true}})).statusCode).toBe(409);expect(transfer).not.toHaveBeenCalled();
  });
 });
+
+describe('private NGN recipient history',()=>{
+ it('requires authentication and returns only eligible non-self recipients',async()=>{
+  const {app,ports,transfer}=setup();
+  const recent=vi.fn(async()=>[recipient,{...recipient,userId:'alice'},{...recipient,userId:'inactive',active:false}]);
+  Object.assign(ports,{recentRecipients:recent});
+  const url='/v1/ngn/wallet/recipient-history';
+  expect((await app.inject({url})).statusCode).toBe(401);
+  const response=await app.inject({url,headers:{authorization:'Bearer test'}});
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['cache-control']).toContain('no-store');
+  expect(response.json()).toEqual({recipients:[{id:'bob',username:'bob.user',displayName:'Bob'}]});
+  expect(recent).toHaveBeenCalledWith(sender);
+  expect(transfer).not.toHaveBeenCalled();
+ });
+});
