@@ -718,6 +718,20 @@
       "description": "Default off. Enable reviewed and licensed publisher RSS metadata ingestion only after migration 0027, an approved unexpired tenant publisher registry and provider/feed qualification. This never authorizes unlicensed BBC or other copyrighted content."
     },
     {
+      "name": "MASANAWA_NGN_BANK_TRANSFERS_ENABLED",
+      "owner": "gateway/wallet",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Default-off external Nigerian bank payout admission; enable only after merchant payout, provider reference reconciliation, fees and live security qualification."
+    },
+    {
+      "name": "MASANAWA_NGN_BANK_TRANSFER_MAX_KOBO",
+      "owner": "gateway/wallet",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Explicit provider-qualified maximum NGN bank transfer principal in integer kobo (whole Naira, at most 1000000000). Required when external transfers are enabled."
+    },
+    {
       "name": "MASANAWA_NGN_BILL_APPROVALS_JSON",
       "owner": "gateway/billing",
       "classification": "secret",

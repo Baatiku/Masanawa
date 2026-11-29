@@ -11,6 +11,7 @@ import type {createCustomerMemoryService} from './customer_memory.js';
 import {registerMessageControlRoutes} from './message_control_routes.js';
 import type {createMessageControlService} from './message_controls.js';
 import {registerDirectNgnWalletRoutes,type DirectNgnWalletPorts} from './ngn_wallet/routes.js';
+import {registerNgnBankTransferRoutes,type NgnBankTransferRoutes} from './ngn_wallet/bank_transfer_routes.js';
 import {registerNgnSendReviewRoutes} from './ngn_wallet/send_routes.js';
 import type {NgnSendPorts} from './ngn_wallet/send_review.js';
 import {registerNgnRequestRoutes,type NgnRequestPorts} from './ngn_wallet/request_routes.js';
@@ -152,6 +153,7 @@ export interface GatewayAppOptions {
   readonly ngnWallet?: NgnWalletPorts;
   readonly directNgn?: boolean;
   readonly directNgnWallet?: DirectNgnWalletPorts;
+  readonly ngnBankTransfers?:NgnBankTransferRoutes;
   readonly ngnSendReview?: NgnSendPorts;
   readonly ngnRequests?: NgnRequestPorts;
   readonly ngnCalls?: NgnCallPorts;
@@ -501,6 +503,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
   if(options.directNgnWallet)registerDirectNgnWalletRoutes(app,options.directNgnWallet);
   if(options.whatsappLinks)registerWhatsAppLinkRoutes(app,options.whatsappLinks);
   if(options.whatsappData)registerWhatsAppDataRoutes(app,options.whatsappData);
+  if(options.ngnBankTransfers)registerNgnBankTransferRoutes(app,options.ngnBankTransfers);
   if(options.ngnSendReview)registerNgnSendReviewRoutes(app,options.ngnSendReview);
   if(options.ngnRequests)registerNgnRequestRoutes(app,options.ngnRequests);
   if(options.ngnCalls)registerNgnCallRoutes(app,options.ngnCalls);

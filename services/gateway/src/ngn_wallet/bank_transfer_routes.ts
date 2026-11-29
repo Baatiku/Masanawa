@@ -8,7 +8,7 @@ export type NgnBankTransferRoutes={authorize:(header:string|undefined)=>Promise<
  confirmApproval:(a:Approval&{code:string})=>Promise<{stepUpToken:string;expiresInSeconds:number}>;
  consumeApproval:(a:Approval&{stepUpToken:string})=>Promise<void>};
 export function registerNgnBankTransferRoutes(app:FastifyInstance,p:NgnBankTransferRoutes){
- const service=createNgnBankTransferService(p),root='/v1/ngn/wallet/bank-transfers';
+ const service=createNgnBankTransferService(p.service),root='/v1/ngn/wallet/bank-transfers';
  const token=Type.String({minLength:40,maxLength:4096}),id=Type.String({minLength:55,maxLength:55,pattern:'^cvbank_[a-f0-9]{48}$'});
  const destination={bankCode:Type.String({minLength:2,maxLength:12,pattern:'^[A-Za-z0-9]{2,12}$'}),accountNumber:Type.String({minLength:10,maxLength:10,pattern:'^[0-9]{10}$'})};
  const rate=new Map<string,{at:number;count:number}>();
@@ -18,7 +18,7 @@ export function registerNgnBankTransferRoutes(app:FastifyInstance,p:NgnBankTrans
   if(rate.size>=10000&&!rate.has(key))rate.delete(rate.keys().next().value!);
   current.count++;rate.set(key,current);
  }
- const run=async(q:{headers:{authorization?:string}},r:{header:(k:string,v:string)=>unknown;code:(n:number)=>unknown},write:boolean,fn:(a:NgnBankActor,h:string|undefined)=>Promise<unknown>)=>{
+ const run=async(q:{headers:{authorization?:string|undefined}},r:{header:(k:string,v:string)=>unknown;code:(n:number)=>unknown},write:boolean,fn:(a:NgnBankActor,h:string|undefined)=>Promise<unknown>)=>{
   r.header('cache-control','private, no-store');
   try{const h=q.headers.authorization,a=await p.authorize(h);if(!a?.tenantId||!a.userId)throw new NgnBankTransferError(401,'unauthorized');if(write)await p.beforeWrite(h);return await fn(a,h);}
   catch(e){
