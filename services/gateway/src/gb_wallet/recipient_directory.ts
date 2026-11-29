@@ -1,4 +1,4 @@
-import type {Pool} from '@masanawa/postgres';
+import {withTransaction,type Pool} from '@masanawa/postgres';
 import {parsePhoneNumberFromString} from 'libphonenumber-js/max';
 import type {GbSendActor,GbSendRecipient} from './send_review.js';
 const access=`p.tenant_id=$1 AND p.user_id<>$2 AND u.state='active'
@@ -68,5 +68,36 @@ export function createGbRecipientDirectory(pool:Pick<Pool,'query'>){
     ORDER BY lower(p.handle),p.user_id LIMIT 8`,values);
    return result.rows.map(identity);
   },
+ };
+}
+
+/** Preferences are not payment authority. Reapply live eligibility on every read and add. */
+export function createCitizenvoiceFavourites(pool:Pool){
+ return {
+  async list(actor:GbSendActor){
+   const result=await pool.query<Row>(`${selection}
+    JOIN security.citizenvoice_favourite_recipients f ON f.tenant_id=p.tenant_id AND f.recipient_id=p.user_id AND f.owner_id=$2
+    WHERE ${access} ORDER BY f.created_at DESC,p.user_id LIMIT 30`,[actor.tenantId,actor.userId]);
+   return result.rows.map(identity);
+  },
+  async set(actor:GbSendActor,recipientId:string,saved:boolean):Promise<'saved'|'removed'|'unavailable'|'limit'>{
+   if(recipientId===actor.userId||!(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/).test(recipientId))return 'unavailable';
+   return withTransaction(pool,async c=>{
+    const owner=await c.query("SELECT 1 FROM identity.users WHERE tenant_id=$1 AND user_id=$2 AND state='active' FOR UPDATE",[actor.tenantId,actor.userId]);
+    if(!owner.rows.length)return 'unavailable';
+    if(!saved){
+     await c.query('DELETE FROM security.citizenvoice_favourite_recipients WHERE tenant_id=$1 AND owner_id=$2 AND recipient_id=$3',[actor.tenantId,actor.userId,recipientId]);
+     return 'removed';
+    }
+    const allowed=await c.query<Row>(`${selection} WHERE ${access} AND p.user_id=$3 LIMIT 1`,[actor.tenantId,actor.userId,recipientId]);
+    if(!allowed.rows.length)return 'unavailable';
+    const existing=await c.query('SELECT 1 FROM security.citizenvoice_favourite_recipients WHERE tenant_id=$1 AND owner_id=$2 AND recipient_id=$3',[actor.tenantId,actor.userId,recipientId]);
+    if(existing.rows.length)return 'saved';
+    const count=await c.query<{total:string}>('SELECT count(*)::text AS total FROM security.citizenvoice_favourite_recipients WHERE tenant_id=$1 AND owner_id=$2',[actor.tenantId,actor.userId]);
+    if(Number(count.rows[0]?.total??0)>=30)return 'limit';
+    await c.query('INSERT INTO security.citizenvoice_favourite_recipients(tenant_id,owner_id,recipient_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[actor.tenantId,actor.userId,recipientId]);
+    return 'saved';
+   });
+  }
  };
 }
