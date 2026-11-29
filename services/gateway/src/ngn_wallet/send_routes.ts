@@ -49,6 +49,16 @@ export function registerNgnSendReviewRoutes(app: FastifyInstance,ports:NgnSendPo
       return {receipt};
     }catch(error){return errorResponse(error,reply);}
   });
+  app.get('/v1/ngn/wallet/recipient-history',async(request,reply)=>{
+    reply.header('cache-control','private, no-store');
+    try{
+      const user=await actor(request.headers.authorization);
+      if(!ports.recentRecipients)return reply.code(503).send({error:{code:'search_unavailable'}});
+      const found=await ports.recentRecipients(user);
+      return {recipients:found.filter(r=>r.active&&r.userId!==user.userId).slice(0,8).map(r=>({
+       id:r.userId,username:r.username,displayName:r.displayName,...(r.avatarUrl?{avatarUrl:r.avatarUrl}:{})}))};
+    }catch(error){return errorResponse(error,reply);}
+  });
   const searches=new Map<string,{at:number;count:number}>();
   app.post('/v1/ngn/wallet/recipients/search',async(request,reply)=>{
     reply.header('cache-control','no-store');
