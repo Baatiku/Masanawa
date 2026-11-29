@@ -80,3 +80,4 @@ export {fetchGatewayNews,newsGatewayOrigin} from './home_feed/news_gateway.js';
 export * from './gb_wallet/usage_billing.js';
 
 export * from './gb_wallet/forum_fee.js';
+export * from './gb_wallet/ngn_bank_transfer_journal.js';
