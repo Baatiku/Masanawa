@@ -84,7 +84,12 @@ it('searches name/handle prefixes and exact private contacts only, honoring tena
  await db.query('UPDATE security.platform_user_profiles SET email=$1 WHERE user_id=$2',['find+tag%alias@example.com','long']);
  expect(await directory.search(actor,'find+tag%alias@example.com')).toMatchObject([{userId:'long'}]);
  expect(await directory.search(actor,'0803')).toEqual([]);
- expect((await directory.search(actor,'08031236428')).some(x=>x.userId==='find')).toBe(true);
+ // A collected signup contact is not proof of phone ownership.
+ expect(await directory.search(actor,'08031236428')).toEqual([]);
+ await db.query('UPDATE security.platform_user_profiles SET phone=$1 WHERE tenant_id=$2 AND user_id=$3',['+2348031236428','t','find']);
+ for(const alias of ['08031236428','8031236428','+2348031236428','002348031236428']){
+  expect(await directory.search(actor,alias)).toMatchObject([{userId:'find'}]);
+ }
  expect(await directory.search(actor,'send')).toEqual([]);
  expect(await directory.search(actor,'ami%')).toEqual([]);
  const result=await directory.search(actor,'find@example.com');
