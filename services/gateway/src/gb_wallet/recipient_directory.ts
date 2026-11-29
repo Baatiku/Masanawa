@@ -37,6 +37,18 @@ export function createGbRecipientDirectory(pool:Pick<Pool,'query'>){
     [actor.tenantId,actor.userId,username]);
    return result.rows[0]?identity(result.rows[0]):null;
   },
+  async recent(actor:GbSendActor){
+   // Completed outgoing NGN transfers are the only source of beneficiary history.
+   // Re-apply the live recipient access predicate; never return blocked/deleted users.
+   const result=await pool.query<Row>(`${selection}
+    JOIN (SELECT recipient_id,max(resolved_at) AS last_sent
+      FROM gb_wallet.ngn_spends WHERE tenant_id=$1 AND user_id=$2
+      AND purpose='send' AND state='completed' AND recipient_id IS NOT NULL
+      GROUP BY recipient_id) history ON history.recipient_id=p.user_id
+    WHERE ${access}
+    ORDER BY history.last_sent DESC NULLS LAST,p.user_id LIMIT 8`,[actor.tenantId,actor.userId]);
+   return result.rows.map(identity);
+  },
   async search(actor:GbSendActor,query:string){
    const term=recipientSearchTerm(query);if(!term)return [];
    let predicate:string;const values:unknown[]=[actor.tenantId,actor.userId,term.value];
