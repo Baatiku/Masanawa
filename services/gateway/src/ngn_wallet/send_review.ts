@@ -22,6 +22,7 @@ export interface NgnSendPorts {
   readonly resolveRecipient: (
     actor: NgnSendActor, username: string,
   ) => Promise<NgnSendRecipient | null>;
+  readonly recentRecipients?: (actor:NgnSendActor)=>Promise<readonly NgnSendRecipient[]>;
   readonly searchRecipients?: (actor:NgnSendActor,query:string)=>Promise<readonly NgnSendRecipient[]>;
   readonly balance: (actor: NgnSendActor) => Promise<NgnSpendBalance | null>;
   readonly transfer: (request: NgnTransferRequest) => Promise<NgnTransferReceipt>;
