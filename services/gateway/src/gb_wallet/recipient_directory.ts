@@ -19,7 +19,9 @@ export function recipientSearchTerm(raw:string):{kind:'name'|'username'|'email'|
   ?{kind:'email',value:value.toLowerCase()}:null;
  if(/^[+\d\s()-]+$/u.test(value)){
   const compact=value.replace(/[\s()-]/gu,'');
-  const phone=parsePhoneNumberFromString(compact.startsWith('00')?'+'+compact.slice(2):compact,'NG');
+  // A Nigerian wallet alias is the ten national digits, without the trunk zero.
+  const candidate=/^[1-9]\d{9}$/u.test(compact)?'0'+compact:compact;
+  const phone=parsePhoneNumberFromString(candidate.startsWith('00')?'+'+candidate.slice(2):candidate,'NG');
   if(!phone?.isValid())return null;
   return {kind:'phone',value:phone.number,...(phone.country==='NG'?{localPhone:'0'+phone.nationalNumber}:{})};
  }
@@ -43,7 +45,7 @@ export function createGbRecipientDirectory(pool:Pick<Pool,'query'>){
    else if(term.kind==='phone'){
     values.push(term.localPhone??term.value);
     predicate=`EXISTS(SELECT 1 FROM security.platform_user_profiles s WHERE s.tenant_id=p.tenant_id
-     AND s.user_id=p.user_id AND (s.contact_phone IN ($3,$4) OR s.phone IN ($3,$4)))`;
+     AND s.user_id=p.user_id AND s.phone IN ($3,$4))`;
    }else{
     values[2]=term.value.replace(/[\\%_]/gu,'\\$&')+'%';
     if(term.kind==='username')predicate=`lower(p.handle) LIKE $3 ESCAPE '\\'`;
