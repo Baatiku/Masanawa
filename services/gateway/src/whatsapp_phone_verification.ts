@@ -84,14 +84,14 @@ export function createWhatsAppPhoneVerification(ports:WhatsAppPhoneVerificationP
     return {status:202,body:{challengeId:id,delivery:'whatsapp',status:'queued',resendInSeconds:60,expiresInSeconds:300}};
    });
   },
-  async confirm(a:Actor,id:string,code:string){
+  async confirm(a:Actor,id:string,code:string,linkAssistant=false){
    if(!uuid.test(id)||!/^\d{6}$/.test(code))return problem(422,'invalid_verification_code');
    if(ports.pepper.length<32)return problem(503,'whatsapp_verification_unavailable');
    return withTransaction(pool,async c=>{
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['cv-phone-account:'+a.tenantId+':'+a.userId]);
     const active=await c.query("SELECT 1 FROM identity.users WHERE tenant_id=$1 AND user_id=$2 AND state='active' FOR UPDATE",[a.tenantId,a.userId]);
     if(!active.rows.length)return problem(403,'login_required');
-    const found=await c.query<{phone:string;code_hash:string;state:string;attempts:number;expired:boolean}>(`SELECT phone,code_hash,state,attempts,expires_at<=clock_timestamp() AS expired
+    const found=await c.query<{phone:string;channel_id:string;code_hash:string;state:string;attempts:number;expired:boolean}>(`SELECT phone,channel_id,code_hash,state,attempts,expires_at<=clock_timestamp() AS expired
       FROM security.citizenvoice_phone_challenges WHERE tenant_id=$1 AND user_id=$2 AND challenge_id=$3 FOR UPDATE`,[a.tenantId,a.userId,id]);
     const row=found.rows[0];
     if(!row)return problem(422,'invalid_verification_code');
@@ -99,7 +99,16 @@ export function createWhatsAppPhoneVerification(ports:WhatsAppPhoneVerificationP
     const matches=timingSafeEqual(Buffer.from(actual,'hex'),Buffer.from(row.code_hash,'hex'));
     if(row.state==='verified'){
      const own=await c.query(`SELECT 1 FROM security.citizenvoice_verified_phones WHERE tenant_id=$1 AND user_id=$2 AND phone=$3`,[a.tenantId,a.userId,row.phone]);
-     return matches&&own.rows.length?{status:200,body:verified(row.phone)}:problem(409,'verification_already_used');
+     if(!matches||!own.rows.length)return problem(409,'verification_already_used');
+     // A replay may report the existing association, but must never recreate a
+     // revoked link or acquire new consent after the original proof was used.
+     if(linkAssistant){
+      const linked=await c.query(`SELECT 1 FROM security.whatsapp_account_links l JOIN security.whatsapp_threads t USING(tenant_id,thread_id)
+       WHERE l.tenant_id=$1 AND l.user_id=$2 AND l.revoked_at IS NULL AND t.channel_id=$3 AND t.customer_wa_id=$4`,
+       [a.tenantId,a.userId,row.channel_id,row.phone.slice(1)+'@s.whatsapp.net']);
+      return {status:200,body:{...verified(row.phone),whatsappLinked:linked.rows.length>0}};
+     }
+     return {status:200,body:verified(row.phone)};
     }
     if(row.expired||!['claimed','sent','uncertain'].includes(row.state)||row.attempts>=5)
       return problem(409,'verification_expired_or_not_delivered');
@@ -113,6 +122,34 @@ export function createWhatsAppPhoneVerification(ports:WhatsAppPhoneVerificationP
       VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING phone`,[a.tenantId,a.userId,row.phone]);
     if(!bound.rows.length)return problem(409,'phone_unavailable');
     await c.query(`UPDATE security.citizenvoice_phone_challenges SET state='verified',ciphertext=NULL WHERE challenge_id=$1`,[id]);
+    if(linkAssistant){
+     // Explicit consent plus fresh WhatsApp ownership proof creates an identity
+     // association on the SAME eligible service channel that delivered the OTP.
+     // Do not overwrite another owner's link, reactivate a revoked one, or grant
+     // any access scope. Those require separate signed-in authorization.
+     const linked=await c.query<{linked:boolean}>(`WITH eligible AS MATERIALIZED (
+       SELECT c.tenant_id,c.channel_id FROM security.whatsapp_channels c
+       JOIN security.whatsapp_assistants s USING(tenant_id,channel_id)
+       WHERE c.tenant_id=$1 AND c.channel_id=$3 AND c.enabled AND c.state='connected'
+         AND c.call_target_channel_id IS NULL AND c.lease_expires_at>clock_timestamp() AND s.number_purpose='service'
+      ), thread AS (
+       INSERT INTO security.whatsapp_threads(tenant_id,channel_id,customer_wa_id,account_match,account_match_checked_at)
+       SELECT tenant_id,channel_id,$4,'registered',clock_timestamp() FROM eligible
+       ON CONFLICT(tenant_id,channel_id,customer_wa_id) DO UPDATE SET account_match='registered',account_match_checked_at=clock_timestamp()
+       RETURNING tenant_id,thread_id
+      ), created AS (
+       INSERT INTO security.whatsapp_account_links(tenant_id,thread_id,user_id)
+       SELECT tenant_id,thread_id,$2 FROM thread ON CONFLICT(tenant_id,thread_id) DO NOTHING RETURNING thread_id
+      ), audit AS (
+       INSERT INTO security.whatsapp_audit(tenant_id,channel_id,actor_id,action,metadata)
+       SELECT $1,$3,$2,'customer.linked',jsonb_build_object('threadId',thread_id,'method','verified_phone_otp') FROM created
+       RETURNING event_id
+      )
+      SELECT (EXISTS(SELECT 1 FROM created) OR EXISTS(SELECT 1 FROM security.whatsapp_account_links l
+       JOIN thread t USING(tenant_id,thread_id) WHERE l.user_id=$2 AND l.revoked_at IS NULL)) AS linked`,
+       [a.tenantId,a.userId,row.channel_id,row.phone.slice(1)+'@s.whatsapp.net']);
+     return {status:200,body:{...verified(row.phone),whatsappLinked:linked.rows[0]?.linked===true}};
+    }
     return {status:200,body:verified(row.phone)};
    });
   }
@@ -132,10 +169,10 @@ export function registerWhatsAppPhoneVerification(app:FastifyInstance,ports:What
    const result=await service.start(a,(q.body as {phone:string}).phone);return r.code(result.status).send(result.body);}
   catch(e){const f=failure(e);return r.code(f.status).send(f.body);}
  });
- app.post('/v1/auth/security/phone/confirm',{schema:{body:Type.Object({challengeId:Type.String({maxLength:36}),code:Type.String({minLength:6,maxLength:6})},{additionalProperties:false})}},async(q,r)=>{
+ app.post('/v1/auth/security/phone/confirm',{schema:{body:Type.Object({challengeId:Type.String({maxLength:36}),code:Type.String({minLength:6,maxLength:6}),linkAssistant:Type.Optional(Type.Boolean())},{additionalProperties:false})}},async(q,r)=>{
   r.header('Cache-Control','private, no-store');
   try{const a=await ports.authorize(q.headers.authorization);await ports.beforeWrite(q.headers.authorization);
-   const {challengeId,code}=q.body as {challengeId:string;code:string};const result=await service.confirm(a,challengeId,code);return r.code(result.status).send(result.body);}
+   const {challengeId,code,linkAssistant}=q.body as {challengeId:string;code:string;linkAssistant?:boolean};const result=await service.confirm(a,challengeId,code,linkAssistant===true);return r.code(result.status).send(result.body);}
   catch(e){const f=failure(e);return r.code(f.status).send(f.body);}
  });
 }
