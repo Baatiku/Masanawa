@@ -28,3 +28,15 @@ CREATE TABLE security.citizenvoice_phone_challenges (
 CREATE INDEX citizenvoice_phone_challenges_user ON security.citizenvoice_phone_challenges(tenant_id,user_id,created_at DESC);
 CREATE INDEX citizenvoice_phone_challenges_number ON security.citizenvoice_phone_challenges(tenant_id,phone,created_at DESC);
 CREATE INDEX citizenvoice_phone_challenges_queue ON security.citizenvoice_phone_challenges(channel_id,created_at) WHERE state='queued';
+
+-- Account-owned beneficiary preferences: no money movement or cached contact data.
+CREATE TABLE security.citizenvoice_favourite_recipients (
+ tenant_id text NOT NULL,
+ owner_id text NOT NULL,
+ recipient_id text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(tenant_id,owner_id,recipient_id),
+ CHECK(owner_id<>recipient_id),
+ FOREIGN KEY(tenant_id,owner_id) REFERENCES identity.users(tenant_id,user_id) ON DELETE CASCADE,
+ FOREIGN KEY(tenant_id,recipient_id) REFERENCES identity.users(tenant_id,user_id) ON DELETE CASCADE
+);
