@@ -725,6 +725,13 @@
       "description": "Default-off external Nigerian bank payout admission; enable only after merchant payout, provider reference reconciliation, fees and live security qualification."
     },
     {
+      "name": "MASANAWA_NGN_BANK_TRANSFER_RECOVERY_ENABLED",
+      "owner": "gateway/worker",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Keep independent original-reference bank reconciliation and customer receipt access available while new payout admission is paused. Enable with qualified provider credentials."
+    },
+    {
       "name": "MASANAWA_NGN_BANK_TRANSFER_MAX_KOBO",
       "owner": "gateway/wallet",
       "classification": "public",

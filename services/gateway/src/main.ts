@@ -2322,13 +2322,14 @@ export async function startGatewayService(
             pay:(input:Parameters<typeof flutterwaveBills.createPayment>[0])=>flutterwaveBills.createPayment(input),status:(id:string)=>flutterwaveBills.getStatus(id)}};
       })():undefined);
     const ngnBankTransfers:GatewayAppOptions['ngnBankTransfers']=options.appOptions?.ngnBankTransfers??(
-      env.MASANAWA_NGN_BANK_TRANSFERS_ENABLED==='true'?(()=>{
-        const cap=Number(env.MASANAWA_NGN_BANK_TRANSFER_MAX_KOBO);
+      (env.MASANAWA_NGN_BANK_TRANSFERS_ENABLED==='true'||env.MASANAWA_NGN_BANK_TRANSFER_RECOVERY_ENABLED==='true')?(()=>{
+        const enabled=env.MASANAWA_NGN_BANK_TRANSFERS_ENABLED==='true';
+        const cap=enabled?Number(env.MASANAWA_NGN_BANK_TRANSFER_MAX_KOBO):1_000_000_000;
         if(!featurePool||!ngnSpending||!customerAuth?.beginNgnBankTransferStepUp||!customerAuth.confirmNgnBankTransferStepUp||!customerAuth.consumeNgnBankTransferStepUp||
           !flutterwaveTransport||!flutterwaveSecretKey||!mbSendReviewSecret||Buffer.byteLength(mbSendReviewSecret)<32||!Number.isSafeInteger(cap)||cap<100||cap>1_000_000_000||cap%100!==0)
           throw Error('NGN bank transfers require a qualified provider, explicit amount cap, secure step-up and canonical ledger');
         return {authorize:resolveFeatureFan,beforeWrite:(h:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:h}),
-          service:{provider:new FlutterwaveNigerianTransfers({transport:flutterwaveTransport,secretKey:flutterwaveSecretKey}),journal:createNgnBankTransferJournal(featurePool),balance:ngnSpending.balance,reviewSecret:mbSendReviewSecret,maxAmountKobo:cap},
+          service:{provider:new FlutterwaveNigerianTransfers({transport:flutterwaveTransport,secretKey:flutterwaveSecretKey}),journal:createNgnBankTransferJournal(featurePool),balance:ngnSpending.balance,reviewSecret:mbSendReviewSecret,maxAmountKobo:cap,admissionEnabled:enabled},
           startApproval:customerAuth.beginNgnBankTransferStepUp,confirmApproval:customerAuth.confirmNgnBankTransferStepUp,consumeApproval:customerAuth.consumeNgnBankTransferStepUp};
       })():undefined);
     app = appFactory({

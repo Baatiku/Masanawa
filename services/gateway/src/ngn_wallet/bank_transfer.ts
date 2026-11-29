@@ -3,7 +3,7 @@ import type {createNgnBankTransferJournal,NgnBankActor,NgnBankIntent,NgnBankRece
 import type {FlutterwaveNigerianTransfers,FlutterwaveBankDestination} from '@masanawa/providers';
 type Provider=Pick<FlutterwaveNigerianTransfers,'listBanks'|'resolve'|'quoteFee'|'initiate'|'lookup'>;
 type Journal=ReturnType<typeof createNgnBankTransferJournal>;
-export type BankTransferServicePorts={provider:Provider;journal:Journal;balance:(a:NgnBankActor)=>Promise<NgnSpendBalance>;reviewSecret:string;maxAmountKobo:number;now?:()=>number;nonce?:()=>string};
+export type BankTransferServicePorts={provider:Provider;journal:Journal;balance:(a:NgnBankActor)=>Promise<NgnSpendBalance>;reviewSecret:string;maxAmountKobo:number;admissionEnabled?:boolean;now?:()=>number;nonce?:()=>string};
 export class NgnBankTransferError extends Error{constructor(readonly status:number,readonly code:string){super(code);}}
 const invalid=()=>new NgnBankTransferError(422,'invalid_bank_transfer');
 const unavailable=()=>new NgnBankTransferError(503,'bank_transfer_unavailable');
@@ -19,6 +19,7 @@ const asIntent=(r:Review):NgnBankIntent=>({operationId:r.operationId,bankCode:r.
 const providerIntent=(r:NgnBankIntent)=>({reference:r.operationId,bankCode:r.bankCode,accountNumber:r.accountNumber,amountKobo:r.amountKobo});
 export function createNgnBankTransferService(p:BankTransferServicePorts){
  if(Buffer.byteLength(p.reviewSecret)<32||!amount(p.maxAmountKobo))throw Error('ngn.bank.configuration_invalid');
+ const admit=()=>{if(p.admissionEnabled===false)throw unavailable();};
  const now=p.now??Date.now,nonce=p.nonce??(()=>randomBytes(24).toString('hex'));
  const mac=(payload:string)=>createHmac('sha256',p.reviewSecret).update('citizenvoice:bank-transfer:v1\0').update(payload).digest('base64url');
  function issue(r:Review){const payload=Buffer.from(JSON.stringify(r)).toString('base64url');return payload+'.'+mac(payload);}
@@ -46,9 +47,9 @@ export function createNgnBankTransferService(p:BankTransferServicePorts){
   return r;
  }
  return {
-  banks:()=>p.provider.listBanks(),resolve,pending:p.journal.pending,read:p.journal.read,reconcile,
+  banks:()=>{admit();return p.provider.listBanks();},resolve:(d:FlutterwaveBankDestination)=>{admit();return resolve(d);},pending:p.journal.pending,read:p.journal.read,reconcile,cancelUnadmitted:p.journal.cancelUnadmitted,
   async quote(a:NgnBankActor,d:FlutterwaveBankDestination,amountKobo:number){
-   if(!amount(amountKobo)||amountKobo>p.maxAmountKobo)throw invalid();
+   admit();if(!amount(amountKobo)||amountKobo>p.maxAmountKobo)throw invalid();
    if(await p.journal.pending(a))throw new NgnBankTransferError(409,'bank_transfer_pending');
    const [recipient,maxFeeKobo,balance]=await Promise.all([resolve(d),p.provider.quoteFee(amountKobo),p.balance(a)]);
    if(!fee(maxFeeKobo)||balance.frozen)throw unavailable();
@@ -57,11 +58,11 @@ export function createNgnBankTransferService(p:BankTransferServicePorts){
    const expiresAt=now()+10*60_000,r:Review={...recipient,...a,operationId:id,amountKobo,maxFeeKobo,expiresAt};
    return {...asIntent(r),currency:'NGN' as const,unit:'kobo' as const,expiresAt:new Date(expiresAt).toISOString(),reviewToken:issue(r),requiresConfirmation:true as const};
   },
-  approval(a:NgnBankActor,token:string){const r=verify(a,token);fresh(r);return {reviewId:r.operationId,reviewDigest:digest(token)};},
+  approval(a:NgnBankActor,token:string){admit();const r=verify(a,token);fresh(r);return {reviewId:r.operationId,reviewDigest:digest(token)};},
   async confirm(a:NgnBankActor,token:string,authorize:()=>Promise<void>){
    const r=verify(a,token),id=r.operationId;
    const existing=await p.journal.read(a,id);if(existing)return reconcile(a,id);
-   fresh(r);if(r.amountKobo>p.maxAmountKobo)throw invalid();
+   admit();fresh(r);if(r.amountKobo>p.maxAmountKobo)throw invalid();
    if(await p.journal.pending(a))throw new NgnBankTransferError(409,'bank_transfer_pending');
    const [recipient,latestFee]=await Promise.all([resolve(r),p.provider.quoteFee(r.amountKobo)]);
    if(recipient.accountName!==r.accountName||recipient.bankName!==r.bankName||!fee(latestFee)||latestFee>r.maxFeeKobo)throw new NgnBankTransferError(409,'bank_review_changed');

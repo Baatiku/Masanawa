@@ -3,7 +3,7 @@ import {createWhatsAppWorker} from './jobs/whatsapp.js';
 import {createWhatsAppMemoryWorker} from './jobs/whatsapp_memory.js';
 import {createLinkedDeviceManager} from './jobs/whatsapp_linked.js';
 import {workerProductJobs} from './product_jobs.js';
-import {createConfiguredStatusObjectStore} from "@masanawa/providers";
+import {FlutterwaveNigerianTransfers,FlutterwaveHttpTransport,createConfiguredStatusObjectStore} from "@masanawa/providers";
 import {createCreatorMediaCleanup} from "./jobs/creator/media_deletions.js";
 import { pathToFileURL } from "node:url";
 import { readRequiredEnv } from "@masanawa/contracts";
@@ -16,7 +16,7 @@ import {
   type NodeSignalSource,
   type ServiceLifecycleLogger,
 } from "@masanawa/node-runtime";
-import { createPostgresServiceDependency, createPostgresMobilePushRepository, createPostgresAccountDeletionAccessRevoker, platformProductMigrationRoots, type Pool } from "@masanawa/postgres";
+import { createNgnBankTransferJournal,createPostgresServiceDependency, createPostgresMobilePushRepository, createPostgresAccountDeletionAccessRevoker, platformProductMigrationRoots, type Pool } from "@masanawa/postgres";
 import {createFcmPushSender} from "@masanawa/mobile-push";
 import { createFinancialNotificationRuntime } from "./jobs/notifications/outbox.js";
 import {createNewsNotificationFanout} from './jobs/notifications/news_fanout.js';
@@ -134,6 +134,7 @@ export async function startWorkerService(
   let msnwFinality: ReturnType<typeof createJobScheduler> | undefined;
   let msnwMerchantSettlements: ReturnType<typeof createJobScheduler> | undefined;
   let privacyDeletion: ReturnType<typeof createJobScheduler> | undefined;
+  let bankTransferRecovery:ReturnType<typeof createJobScheduler>|undefined;
   let conversationRecovery: ReturnType<typeof createJobScheduler> | undefined;
   let whatsappDispatch: ReturnType<typeof createJobScheduler> | undefined;
   let whatsappMemory: ReturnType<typeof createJobScheduler> | undefined;
@@ -154,6 +155,24 @@ export async function startWorkerService(
         onError:()=>process.stderr.write(JSON.stringify({event:'whatsapp.linked.reconnect',reason:'socket_or_database_unavailable'})+'\n')});
       whatsappDispatch=createJobScheduler({runOnce:whatsapp.runOnce,enabled:()=>!drain.isDraining(),intervalMs:5000,
         onError:()=>process.stderr.write(JSON.stringify({event:'whatsapp.dispatch.retry',reason:'database_or_provider_unavailable'})+'\n')});
+    }
+    if(env.MASANAWA_NGN_BANK_TRANSFERS_ENABLED==='true'||env.MASANAWA_NGN_BANK_TRANSFER_RECOVERY_ENABLED==='true'){
+      const secret=env.FLUTTERWAVE_SECRET_KEY?.trim();
+      const direct=env.MASANAWA_FLUTTERWAVE_DIRECT_ENABLED==='true';
+      const baseUrl=direct?undefined:env.FLUTTERWAVE_RELAY_URL?.trim(),relayToken=direct?undefined:env.FLUTTERWAVE_RELAY_TOKEN?.trim();
+      if(!secret||Boolean(baseUrl)!==Boolean(relayToken))throw Error('ngn_bank_recovery_provider_configuration_required');
+      const provider=new FlutterwaveNigerianTransfers({secretKey:secret,transport:new FlutterwaveHttpTransport(baseUrl&&relayToken?{baseUrl,relayToken,relayProtocol:env.FLUTTERWAVE_RELAY_PROTOCOL==='dual-header'?'dual-header':'bearer'}:{})});
+      const journal=createNgnBankTransferJournal(database.pool);
+      bankTransferRecovery=createJobScheduler({enabled:()=>!drain.isDraining(),intervalMs:30_000,runOnce:async()=>{
+        const rows=await journal.recoveryBatch(5);
+        const results=await Promise.allSettled(rows.map(async a=>{
+          try{const row=await journal.read(a,a.operationId);if(!row||row.state!=='pending')return;
+            const proof=await provider.lookup({reference:row.operationId,bankCode:row.bankCode,accountNumber:row.accountNumber,amountKobo:row.amountKobo});
+            if(proof)await journal.settle(a,row.operationId,proof);
+          }finally{await journal.checked(a,a.operationId);}
+        }));
+        if(results.some(x=>x.status==='rejected'))throw Error('ngn_bank_recovery_pending');
+      },onError:()=>process.stderr.write(JSON.stringify({event:'ngn.bank_recovery.retry',reason:'provider_or_reconciliation_unavailable'})+'\n')});
     }
     // No provider re-execution. Recovery only settles abandoned turn receipts.
     const staleTurns = createStaleConversationTurnRecovery(database.pool);
@@ -373,6 +392,7 @@ export async function startWorkerService(
         schedulerHealth("p2p_custody_audit", p2pAudit),
         schedulerHealth("privacy_deletion", privacyDeletion),
         schedulerHealth("masana_chat_recovery", conversationRecovery),
+        schedulerHealth("ngn_bank_transfer_recovery",bankTransferRecovery),
         schedulerHealth("whatsapp_dispatch", whatsappDispatch),
         schedulerHealth("whatsapp_linked_sockets", whatsappSockets),
       ],
@@ -411,6 +431,7 @@ export async function startWorkerService(
         await p2pAudit?.stop();
         await privacyDeletion?.stop();
         await conversationRecovery?.stop();
+        await bankTransferRecovery?.stop();
         await Promise.all([whatsappDispatch?.stop(),whatsappMemory?.stop()]);
         await whatsappSockets?.stop();
         await linkedManager?.stop();
@@ -432,6 +453,7 @@ export async function startWorkerService(
     p2pAudit?.start();
     privacyDeletion?.start();
     conversationRecovery?.start();
+    bankTransferRecovery?.start();
     whatsappDispatch?.start();
     whatsappMemory?.start();
     whatsappSockets?.start();
@@ -447,6 +469,7 @@ export async function startWorkerService(
     await p2pAudit?.stop();
         await privacyDeletion?.stop();
         await conversationRecovery?.stop();
+        await bankTransferRecovery?.stop();
         await Promise.all([whatsappDispatch?.stop(),whatsappMemory?.stop()]);
         await whatsappSockets?.stop();
         await linkedManager?.stop();

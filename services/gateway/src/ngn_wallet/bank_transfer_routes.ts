@@ -24,9 +24,9 @@ export function registerNgnBankTransferRoutes(app:FastifyInstance,p:NgnBankTrans
   catch(e){
    const status=(e as {statusCode?:number})?.statusCode;
    const code=e instanceof Error?e.message:'';
-   const mapped=e instanceof NgnBankTransferError?e.status:status&&[400,401,403,409,422,429].includes(status)?status:code==='ngn.insufficient_balance'||code==='ngn.bank.pending_exists'?409:503;
+   const mapped=e instanceof NgnBankTransferError?e.status:status&&[400,401,403,409,422,429].includes(status)?status:code==='ngn.insufficient_balance'||code==='ngn.bank.pending_exists'||code==='ngn.bank.intent_cancelled'?409:503;
    r.code(mapped);
-   return {error:{code:e instanceof NgnBankTransferError?e.code:code==='ngn.insufficient_balance'?'insufficient_balance':code==='ngn.bank.pending_exists'?'bank_transfer_pending':mapped===401?'unauthorized':mapped===403?'authorization_required':mapped===429?'bank_transfer_rate_limited':'bank_transfer_unavailable'}};
+   return {error:{code:e instanceof NgnBankTransferError?e.code:code==='ngn.insufficient_balance'?'insufficient_balance':code==='ngn.bank.pending_exists'?'bank_transfer_pending':code==='ngn.bank.intent_cancelled'?'bank_intent_cancelled':mapped===401?'unauthorized':mapped===403?'authorization_required':mapped===429?'bank_transfer_rate_limited':'bank_transfer_unavailable'}};
   }
  };
  app.get(root+'/banks',(q,r)=>run(q,r,false,async a=>{limit(a,'banks',20);return {banks:await service.banks()};}));
@@ -45,6 +45,9 @@ export function registerNgnBankTransferRoutes(app:FastifyInstance,p:NgnBankTrans
  app.get(root+'/pending',(q,r)=>run(q,r,false,async a=>({receipt:await service.pending(a)})));
  app.get(root+'/receipt/:operationId',{schema:{params:Type.Object({operationId:id})}},(q,r)=>run(q,r,false,async a=>{
   const receipt=await service.read(a,(q.params as {operationId:string}).operationId);if(!receipt)throw new NgnBankTransferError(404,'bank_transfer_not_found');return {receipt};
+ }));
+ app.post(root+'/cancel-unadmitted',{schema:{body:Type.Object({operationId:id,confirmed:Type.Literal(true)},{additionalProperties:false})}},(q,r)=>run(q,r,false,async a=>{
+  limit(a,'cancel',12);const d=q.body as {operationId:string};if(!await service.cancelUnadmitted(a,d.operationId))throw new NgnBankTransferError(409,'bank_transfer_already_admitted');return {operationId:d.operationId,state:'cancelled'};
  }));
  app.post(root+'/reconcile',{schema:{body:Type.Object({operationId:id},{additionalProperties:false})}},(q,r)=>run(q,r,false,async a=>{limit(a,'reconcile',12);return {receipt:await service.reconcile(a,(q.body as {operationId:string}).operationId)};}));
 }

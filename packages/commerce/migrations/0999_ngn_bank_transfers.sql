@@ -14,7 +14,7 @@ CREATE TABLE gb_wallet.ngn_bank_transfers (
  actual_fee_kobo bigint CHECK(actual_fee_kobo BETWEEN 0 AND max_fee_kobo),
  state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','completed','failed')),
  provider_id text CHECK(provider_id IS NULL OR provider_id ~ '^[0-9]{1,24}$'),
- created_at timestamptz NOT NULL DEFAULT clock_timestamp(),resolved_at timestamptz,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),resolved_at timestamptz,last_checked_at timestamptz,
  PRIMARY KEY(tenant_id,operation_id),
  UNIQUE(tenant_id,provider_id),
  FOREIGN KEY(tenant_id,operation_id) REFERENCES gb_wallet.ngn_spends(tenant_id,operation_id),
@@ -24,6 +24,13 @@ CREATE TABLE gb_wallet.ngn_bank_transfers (
  CHECK(state='pending' OR provider_id IS NOT NULL)
 );
 CREATE UNIQUE INDEX ngn_bank_transfer_one_pending ON gb_wallet.ngn_bank_transfers(tenant_id,user_id) WHERE state='pending';
-CREATE INDEX ngn_bank_transfer_recovery ON gb_wallet.ngn_bank_transfers(created_at) WHERE state='pending';
+CREATE INDEX ngn_bank_transfer_recovery ON gb_wallet.ngn_bank_transfers(last_checked_at,created_at) WHERE state='pending';
 CREATE INDEX ngn_bank_transfer_owner ON gb_wallet.ngn_bank_transfers(tenant_id,user_id,created_at DESC);
 REVOKE ALL ON gb_wallet.ngn_bank_transfers FROM PUBLIC;
+
+-- Close a locally retained but never-admitted request without racing delayed confirmation.
+CREATE TABLE gb_wallet.ngn_bank_cancelled_intents (
+ tenant_id text NOT NULL,user_id text NOT NULL,operation_id text NOT NULL CHECK(operation_id ~ '^cvbank_[a-f0-9]{48}$'),
+ cancelled_at timestamptz NOT NULL DEFAULT clock_timestamp(),PRIMARY KEY(tenant_id,user_id,operation_id)
+);
+REVOKE ALL ON gb_wallet.ngn_bank_cancelled_intents FROM PUBLIC;

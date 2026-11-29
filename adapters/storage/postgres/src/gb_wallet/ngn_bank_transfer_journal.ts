@@ -21,6 +21,8 @@ export function createNgnBankTransferJournal(pool:Pool){
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['ngn-bank-owner:'+a.tenantId+':'+a.userId]);
     const old=await readRow(c,a,intent.operationId,true);
     if(old){if(old.request_sha256!==hash)throw Error('ngn.bank.idempotency_conflict');return {claimed:false,receipt:project(old)};}
+    const cancelled=await c.query("SELECT 1 FROM gb_wallet.ngn_bank_cancelled_intents WHERE tenant_id=$1 AND user_id=$2 AND operation_id=$3",[a.tenantId,a.userId,intent.operationId]);
+    if(cancelled.rows.length)throw Error('ngn.bank.intent_cancelled');
     const prior=await c.query("SELECT 1 FROM gb_wallet.ngn_bank_transfers WHERE tenant_id=$1 AND user_id=$2 AND state='pending'",[a.tenantId,a.userId]);
     if(prior.rows.length)throw Error('ngn.bank.pending_exists');
     await createNgnSpending(pool,c).reserve({...a,operationId:intent.operationId,idempotencyKey:intent.operationId,purpose:'bank_transfer',amountKobo:intent.amountKobo+intent.maxFeeKobo});
@@ -28,6 +30,17 @@ export function createNgnBankTransferJournal(pool:Pool){
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[a.tenantId,a.userId,intent.operationId,hash,intent.bankCode,intent.bankName,intent.accountNumber,intent.accountName,intent.amountKobo,intent.maxFeeKobo]);
     return {claimed:true,receipt:project(inserted.rows[0]!)};
    });
+  },
+  async cancelUnadmitted(a:NgnBankActor,id:string){
+   if(!ref(id))throw Error('ngn.bank.invalid_claim');
+   return withTransaction(pool,async c=>{
+    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['ngn-bank-owner:'+a.tenantId+':'+a.userId]);
+    if(await readRow(c,a,id,true))return false;
+    await c.query('INSERT INTO gb_wallet.ngn_bank_cancelled_intents(tenant_id,user_id,operation_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[a.tenantId,a.userId,id]);return true;
+   });
+  },
+  async checked(a:NgnBankActor,id:string){
+   await pool.query("UPDATE gb_wallet.ngn_bank_transfers SET last_checked_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND operation_id=$3 AND state='pending'",[a.tenantId,a.userId,id]);
   },
   async acknowledge(a:NgnBankActor,id:string,providerId:string){
    if(!ref(id)||!/^\d{1,24}$/.test(providerId))throw Error('ngn.bank.invalid_ack');
@@ -50,7 +63,7 @@ export function createNgnBankTransferJournal(pool:Pool){
    });
   },
   async recoveryBatch(limit=20){
-   const rows=await pool.query<{tenant_id:string;user_id:string;operation_id:string}>(`SELECT tenant_id,user_id,operation_id FROM gb_wallet.ngn_bank_transfers WHERE state='pending' ORDER BY created_at LIMIT $1`,[Math.max(1,Math.min(50,limit))]);
+   const rows=await pool.query<{tenant_id:string;user_id:string;operation_id:string}>(`SELECT tenant_id,user_id,operation_id FROM gb_wallet.ngn_bank_transfers WHERE state='pending' ORDER BY last_checked_at NULLS FIRST,created_at LIMIT $1`,[Math.max(1,Math.min(50,limit))]);
    return rows.rows.map(r=>({tenantId:r.tenant_id,userId:r.user_id,operationId:r.operation_id}));
   }
  };
