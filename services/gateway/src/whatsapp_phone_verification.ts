@@ -38,7 +38,15 @@ export function createWhatsAppPhoneVerification(ports:WhatsAppPhoneVerificationP
    const found=await pool.query<{phone:string}>(`SELECT phone FROM security.citizenvoice_verified_phones WHERE tenant_id=$1 AND user_id=$2`,[a.tenantId,a.userId]);
    if(found.rows[0])return verified(found.rows[0].phone);
    const profile=await pool.query<{contact_phone:string|null;phone:string|null}>(`SELECT contact_phone,phone FROM security.platform_user_profiles WHERE tenant_id=$1 AND user_id=$2`,[a.tenantId,a.userId]);
-   return {verified:false,contactPhone:profile.rows[0]?.contact_phone??profile.rows[0]?.phone??null};
+   const pending=await pool.query<{challenge_id:string;phone:string;state:string;expires_seconds:number;resend_seconds:number}>(`SELECT challenge_id,phone,state,
+     greatest(0,ceil(extract(epoch FROM expires_at-clock_timestamp())))::int AS expires_seconds,
+     greatest(0,ceil(extract(epoch FROM created_at+interval '60 seconds'-clock_timestamp())))::int AS resend_seconds
+     FROM security.citizenvoice_phone_challenges WHERE tenant_id=$1 AND user_id=$2
+     AND expires_at>clock_timestamp() AND state IN ('queued','claimed','sent','uncertain','locked')
+     ORDER BY created_at DESC LIMIT 1`,[a.tenantId,a.userId]);
+   const current=pending.rows[0];
+   return {verified:false,contactPhone:profile.rows[0]?.contact_phone??profile.rows[0]?.phone??null,
+    ...(current?{pending:{challengeId:current.challenge_id,phone:current.phone,status:current.state,expiresInSeconds:current.expires_seconds,resendInSeconds:current.resend_seconds}}:{})};
   },
   async start(a:Actor,raw:string){
    const phone=normalizeCitizenvoicePhone(raw);

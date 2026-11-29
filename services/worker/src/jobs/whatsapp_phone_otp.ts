@@ -8,12 +8,13 @@ export function citizenvoicePhoneOtpMessage(code:string){
 }
 export function createWhatsAppPhoneOtpWorker(input:{pool:Pick<Pool,'query'>;sessionKey:string;channels:()=>string[];send:(channelId:string,jid:string,body:string)=>Promise<string>}){
  const key=createHmac('sha256',Buffer.from(input.sessionKey,'base64')).update('citizenvoice-phone-otp/v1').digest('base64');
+ let lastPrune=0;
  return {async runOnce(){
   await input.pool.query(`UPDATE security.citizenvoice_phone_challenges SET state='expired',ciphertext=NULL
    WHERE expires_at<=clock_timestamp() AND state IN ('queued','claimed','sent','uncertain')`);
   await input.pool.query(`UPDATE security.citizenvoice_phone_challenges SET state='uncertain',ciphertext=NULL
    WHERE state='claimed' AND claimed_at<clock_timestamp()-interval '1 minute'`);
-  await input.pool.query(`DELETE FROM security.citizenvoice_phone_challenges WHERE created_at<clock_timestamp()-interval '24 hours'`);
+  if(Date.now()-lastPrune>=60_000){await input.pool.query(`DELETE FROM security.citizenvoice_phone_challenges WHERE created_at<clock_timestamp()-interval '24 hours'`);lastPrune=Date.now();}
   const channels=input.channels();if(!channels.length)return;
   const result=await input.pool.query<Claim>(`WITH next AS MATERIALIZED (
     SELECT v.challenge_id,v.tenant_id,v.user_id,v.phone,v.channel_id,v.ciphertext
