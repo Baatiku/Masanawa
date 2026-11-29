@@ -2062,7 +2062,7 @@ export async function startGatewayService(
     }:undefined);
   const ngnSendReview:GatewayAppOptions['ngnSendReview']=options.appOptions?.ngnSendReview??
     (ngnSpending&&ngnTransfers&&featurePool&&sessions&&featureTenant&&mbSendReviewSecret&&Buffer.byteLength(mbSendReviewSecret)>=32?{
-      authorize:resolveFeatureFan,resolveRecipient:createGbRecipientDirectory(featurePool).resolve,searchRecipients:createGbRecipientDirectory(featurePool).search,balance:ngnSpending.balance,transfer:ngnTransfers.transfer,readTransfer:ngnTransfers.readTransfer,reviewSecret:mbSendReviewSecret,
+      authorize:resolveFeatureFan,resolveRecipient:createGbRecipientDirectory(featurePool).resolve,searchRecipients:createGbRecipientDirectory(featurePool).search,recentRecipients:createGbRecipientDirectory(featurePool).recent,balance:ngnSpending.balance,transfer:ngnTransfers.transfer,readTransfer:ngnTransfers.readTransfer,reviewSecret:mbSendReviewSecret,
     }:undefined);
   const ngnRequests:GatewayAppOptions['ngnRequests']=options.appOptions?.ngnRequests??
     (ngnSendReview&&featurePool?{authorize:resolveFeatureFan,resolveRecipient:ngnSendReview.resolveRecipient,store:createPostgresNgnRequestRepository(featurePool)}:undefined);
