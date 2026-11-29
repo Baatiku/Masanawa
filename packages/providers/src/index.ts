@@ -14,3 +14,4 @@ export * from "./flutterwave-bills/webhook.js";
 export * from "./flutterwave-bills/funding-client.js";
 export {createReplayObjectStore,type ReplayObjectStore} from './storage/s3_object_store.js';
 export {createConfiguredStatusObjectStore} from './storage/status_object_store.js';
+export * from "./flutterwave-transfers.js";
