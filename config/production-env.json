@@ -401,6 +401,13 @@
       "description": "Default-off optional public information voice narration; text is retained and audio discarded unless output transcription exactly matches the original-language script."
     },
     {
+      "name": "MASANAWA_CITIZENVOICE_WHATSAPP_OTP_CHANNEL",
+      "owner": "gateway/whatsapp",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Optional dedicated QR-linked service channel UUID for Citizenvoice phone ownership OTP delivery; without an explicit selection exactly one eligible connected service channel is required."
+    },
+    {
       "name": "MASANAWA_CITIZENVOICE_WHATSAPP_PARTICIPATION_CHANNELS",
       "owner": "worker/whatsapp",
       "classification": "public",
