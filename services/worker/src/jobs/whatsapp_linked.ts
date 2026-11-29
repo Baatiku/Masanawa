@@ -131,7 +131,7 @@ export async function persistLinkedHistory(pool:Db,identity:{tenantId:string;cha
       ignored++;continue;
     }
     const {kind,body}=contentOf(msg);
-    if(kind==='unsupported'){ignored++;continue;}
+    if(kind==='unsupported'||(msg.key.fromMe&&body?.startsWith('Citizenvoice verification code: '))||(!msg.key.fromMe&&kind==='text'&&/^\s*\d{6}\s*$/.test(body??''))){ignored++;continue;}
     const active=await pool.query(`SELECT 1 FROM security.whatsapp_channels
       WHERE tenant_id=$1 AND channel_id=$2 AND lease_owner=$3 AND state<>'disconnected'`,
       [identity.tenantId,identity.channelId,identity.owner]);
@@ -175,6 +175,8 @@ export function createLinkedDeviceManager(input:{pool:Db;sessionKey:string;env?:
       [slot.tenantId,slot.channelId,slot.owner]);
     if(!active.rows.length)return;
     const {kind,body,mediaId}=contentOf(msg);
+    // Verification codes must not enter conversational AI or message storage.
+    if(kind==='text'&&/^\s*\d{6}\s*$/.test(body??''))return;
     const name=typeof msg.pushName==='string'?msg.pushName.slice(0,120):'';
     const thread=await input.pool.query(`INSERT INTO security.whatsapp_threads(tenant_id,channel_id,customer_wa_id,customer_name)
       VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,channel_id,customer_wa_id)
@@ -187,7 +189,7 @@ export function createLinkedDeviceManager(input:{pool:Db;sessionKey:string;env?:
     const lastMatch=thread.rows[0]?.account_match_checked_at?new Date(thread.rows[0].account_match_checked_at).getTime():0;
     if((thread.rows[0]?.account_match==='unknown'||Date.now()-lastMatch>60_000)&&jid.endsWith('@s.whatsapp.net')){
       const phone='+'+jid.split('@')[0];
-      const registered=await input.pool.query(`SELECT 1 FROM security.platform_user_profiles p
+      const registered=await input.pool.query(`SELECT 1 FROM security.citizenvoice_verified_phones p
         JOIN identity.users u ON u.tenant_id=p.tenant_id AND u.user_id=p.user_id AND u.state='active'
         WHERE p.tenant_id=$1 AND p.phone=$2 LIMIT 1`,[slot.tenantId,phone]);
       await input.pool.query(`UPDATE security.whatsapp_threads SET account_match=$3,
@@ -216,7 +218,7 @@ export function createLinkedDeviceManager(input:{pool:Db;sessionKey:string;env?:
   }
   async function ingestOwnerReply(slot:Slot,msg:WAMessage){
     const jid=msg.key.remoteJid;
-    if(!msg.key.fromMe||!msg.key.id||!jid||!linkedJid(jid)||slot.botMessageIds.has(msg.key.id))return;
+    if(!msg.key.fromMe||!msg.key.id||!jid||!linkedJid(jid)||slot.botMessageIds.has(msg.key.id)||contentOf(msg).body?.startsWith('Citizenvoice verification code: '))return;
     // Let the bot's own outbox commit its provider receipt first. A bot echo is
     // not evidence that the human owner is online or answering personally.
     await new Promise(resolve=>setTimeout(resolve,1200));
@@ -460,6 +462,7 @@ export function createLinkedDeviceManager(input:{pool:Db;sessionKey:string;env?:
       }
       return {managed:sockets.size,total:ids.size};
     },
+    connectedMessagingChannels:()=>[...sockets.values()].filter(slot=>slot.connected&&!slot.targetId).map(slot=>slot.channelId),
     async send(channelId:string,jid:string,body:string){
       const slot=sockets.get(channelId);
       if(!slot?.connected||!linkedJid(jid))throw Error('whatsapp_linked_socket_unavailable');

@@ -61,6 +61,12 @@ describe('encrypted WhatsApp linked-device session',()=>{
     expect(inserts[1]!.params[4]).toBe('outbound');
     expect(queries.some(q=>q.sql.includes('whatsapp_jobs')||q.sql.includes('unread_count'))).toBe(false);
   });
+  it('excludes outbound verification messages from imported conversation history',async()=>{
+    const pool={query:async()=>{throw Error('OTP must not reach ordinary message storage');}};
+    const messages=[{key:{remoteJid:'2348031234567@s.whatsapp.net',id:'otp-message',fromMe:true},
+      messageTimestamp:1660000000,message:{conversation:'Citizenvoice verification code: 123456\n\nEnter this code in the Citizenvoice app.'}}];
+    expect(await persistLinkedHistory(pool as never,{tenantId:'tenant',channelId:'channel',owner:'lease'},messages as never)).toEqual({imported:0,ignored:1});
+  });
   it('encrypts every QR and Signal secret with authenticated randomized ciphertext',()=>{
     const a=encryptLinkedSecret('session credential',key);
     const b=encryptLinkedSecret('session credential',key);

@@ -45,3 +45,36 @@ describe('NGN signed Send transport',()=>{
   expect((await app.inject({method:'POST',url:'/v1/ngn/wallet/send/confirm',headers,payload:{reviewToken:review.reviewToken,reviewAccepted:true}})).statusCode).toBe(409);expect(transfer).not.toHaveBeenCalled();
  });
 });
+
+describe('private NGN recipient history',()=>{
+ it('requires authentication and returns only eligible non-self recipients',async()=>{
+  const {app,ports,transfer}=setup();
+  const recent=vi.fn(async()=>[recipient,{...recipient,userId:'alice'},{...recipient,userId:'inactive',active:false}]);
+  Object.assign(ports,{recentRecipients:recent});
+  const url='/v1/ngn/wallet/recipient-history';
+  expect((await app.inject({url})).statusCode).toBe(401);
+  const response=await app.inject({url,headers:{authorization:'Bearer test'}});
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['cache-control']).toContain('no-store');
+  expect(response.json()).toEqual({recipients:[{id:'bob',username:'bob.user',displayName:'Bob'}]});
+  expect(recent).toHaveBeenCalledWith(sender);
+  expect(transfer).not.toHaveBeenCalled();
+ });
+});
+
+describe('persistent recipient preferences',()=>{
+ it('authenticates reads and writes and never initiates a transfer',async()=>{
+  const {app,ports,transfer}=setup();
+  const list=vi.fn(async()=>[recipient,{...recipient,userId:'alice'},{...recipient,userId:'inactive',active:false}]);
+  const set=vi.fn(async(_a:typeof sender,_id:string,saved:boolean)=>saved?'saved' as const:'removed' as const);
+  Object.assign(ports,{favourites:{list,set}});
+  const url='/v1/ngn/wallet/recipient-favourites',headers={authorization:'Bearer test'};
+  expect((await app.inject({url})).statusCode).toBe(401);
+  expect((await app.inject({method:'POST',url,payload:{recipientId:'bob',saved:true}})).statusCode).toBe(401);
+  expect((await app.inject({url,headers})).json()).toEqual({recipients:[{id:'bob',username:'bob.user',displayName:'Bob'}]});
+  expect((await app.inject({method:'POST',url,headers,payload:{recipientId:'bob',saved:true}})).json()).toEqual({recipientId:'bob',saved:true});
+  expect((await app.inject({method:'POST',url,headers,payload:{recipientId:'bob',saved:false}})).json()).toEqual({recipientId:'bob',saved:false});
+  expect((await app.inject({method:'POST',url,headers,payload:{recipientId:'bob',saved:true,ownerId:'victim'}})).statusCode).toBe(422);
+  expect(set).toHaveBeenCalledWith(sender,'bob',true);expect(transfer).not.toHaveBeenCalled();
+ });
+});

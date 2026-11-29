@@ -4,6 +4,7 @@ import {registerCitizenForum} from './citizen_forum_routes.js';
 import {registerPlatformContributorRoutes} from "./platform_contributor_routes.js";
 import {registerCivicResponseRoutes} from './civic_response_routes.js';
 import {registerWhatsAppLinkRoutes,type WhatsAppLinkPorts} from './whatsapp_link.js';
+import {registerWhatsAppPhoneVerification,type WhatsAppPhoneVerificationPorts} from './whatsapp_phone_verification.js';
 import {registerWhatsAppDataRoutes} from './whatsapp_data.js';
 import type {createBrowserPushService} from './browser_push.js';
 import {registerCustomerMemoryRoutes} from './customer_memory_routes.js';
@@ -107,6 +108,7 @@ export interface GatewayAppOptions {
   readonly civicResponse?:Parameters<typeof registerCivicResponseRoutes>[1];
   readonly civicRatings?:CivicRatingPorts;
   readonly whatsappLinks?:WhatsAppLinkPorts;
+  readonly whatsappPhoneVerification?:WhatsAppPhoneVerificationPorts;
   readonly whatsappData?:WhatsAppLinkPorts & {pool:import('@masanawa/postgres').Pool;catalogue:NgnDataCataloguePorts;purchases:NgnDataPurchaseRoutes};
   readonly browserPush?:ReturnType<typeof createBrowserPushService>;
   readonly customerMemory?:ReturnType<typeof createCustomerMemoryService>;
@@ -500,6 +502,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
 
   if(options.directNgnWallet)registerDirectNgnWalletRoutes(app,options.directNgnWallet);
   if(options.whatsappLinks)registerWhatsAppLinkRoutes(app,options.whatsappLinks);
+  if(options.whatsappPhoneVerification)registerWhatsAppPhoneVerification(app,options.whatsappPhoneVerification);
   if(options.whatsappData)registerWhatsAppDataRoutes(app,options.whatsappData);
   if(options.ngnSendReview)registerNgnSendReviewRoutes(app,options.ngnSendReview);
   if(options.ngnRequests)registerNgnRequestRoutes(app,options.ngnRequests);

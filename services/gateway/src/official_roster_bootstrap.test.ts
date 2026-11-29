@@ -8,6 +8,7 @@ import {withTransaction,createPostgresIdentityRepository,createPostgresAgentPres
  createPostgresCharacterVersionReader} from '@masanawa/postgres';
 import {ensureOfficialPlatformAgents,activateAdmittedOfficialRoster,officialRosterVoice,type OfficialRosterSubject} from './official_roster_bootstrap.js';
 import {OFFICIAL_ROSTER_MANIFEST} from './official_roster_manifest.js';
+import {OFFICIAL_LAUNCH_REVIEW_EXPIRES,NATIONAL_LEADERSHIP_REVIEW_EXPIRES} from './official_launch_admission.js';
 import {admitOfficialDossier} from './official_dossier_admission.js';
 import {createPublishedPersonaReader} from './persona_narrative.js';
 import {createOfficialKnowledgeReader} from './public_official_knowledge.js';
@@ -116,7 +117,17 @@ it('creates real canonical officials, admits an actual reviewed packet, activate
   expect(await ensureOfficialPlatformAgents(input)).toMatchObject({registered:0,activated:0});
   // Exercise actual bundled content through the production bootstrap, rather
   // than proving only that a manually admitted synthetic packet works.
-  const launch={...input,roster:OFFICIAL_ROSTER_MANIFEST.slice(0,4)};
+  // The October launch review expired on 28 November. Do not implicitly
+  // renew it merely to keep a wall-clock-dependent test passing.
+  const expired={...input,roster:OFFICIAL_ROSTER_MANIFEST.slice(0,4)};
+  if(Date.now()>=Date.parse(OFFICIAL_LAUNCH_REVIEW_EXPIRES)){
+   expect(await ensureOfficialPlatformAgents(expired)).toMatchObject({registered:4,admitted:0,active:0,biographyPending:4});
+  }
+  const launch={...input,roster:OFFICIAL_ROSTER_MANIFEST.slice(106,110)};
+  if(Date.now()>=Date.parse(NATIONAL_LEADERSHIP_REVIEW_EXPIRES)){
+   expect(await ensureOfficialPlatformAgents(launch)).toMatchObject({registered:4,admitted:0,active:0,biographyPending:4});
+   return;
+  }
   expect(await ensureOfficialPlatformAgents(launch)).toMatchObject({registered:4,admitted:4,active:4,biographyPending:0});
   expect(await ensureOfficialPlatformAgents(launch)).toMatchObject({registered:0,admitted:0,active:4});
   const launched=launch.roster[0]!;

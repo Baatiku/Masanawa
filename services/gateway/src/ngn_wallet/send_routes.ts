@@ -49,6 +49,40 @@ export function registerNgnSendReviewRoutes(app: FastifyInstance,ports:NgnSendPo
       return {receipt};
     }catch(error){return errorResponse(error,reply);}
   });
+  app.get('/v1/ngn/wallet/recipient-history',async(request,reply)=>{
+    reply.header('cache-control','private, no-store');
+    try{
+      const user=await actor(request.headers.authorization);
+      if(!ports.recentRecipients)return reply.code(503).send({error:{code:'search_unavailable'}});
+      const found=await ports.recentRecipients(user);
+      return {recipients:found.filter(r=>r.active&&r.userId!==user.userId).slice(0,8).map(r=>({
+       id:r.userId,username:r.username,displayName:r.displayName,...(r.avatarUrl?{avatarUrl:r.avatarUrl}:{})}))};
+    }catch(error){return errorResponse(error,reply);}
+  });
+  app.get('/v1/ngn/wallet/recipient-favourites',async(request,reply)=>{
+    reply.header('cache-control','private, no-store');
+    try{
+      const user=await actor(request.headers.authorization);
+      if(!ports.favourites)return reply.code(503).send({error:{code:'favourites_unavailable'}});
+      const rows=await ports.favourites.list(user);
+      return {recipients:rows.filter(r=>r.active&&r.userId!==user.userId).slice(0,30).map(r=>({id:r.userId,username:r.username,displayName:r.displayName}))};
+    }catch(error){return errorResponse(error,reply);}
+  });
+  app.post('/v1/ngn/wallet/recipient-favourites',{
+    preValidation:async request=>only(request.body,['recipientId','saved']),
+    schema:{body:Type.Object({recipientId:Type.String({minLength:1,maxLength:160,pattern:'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$'}),saved:Type.Boolean()},{additionalProperties:false})}
+  },async(request,reply)=>{
+    reply.header('cache-control','private, no-store');
+    try{
+      const user=await actor(request.headers.authorization);
+      if(!ports.favourites)return reply.code(503).send({error:{code:'favourites_unavailable'}});
+      const body=request.body as {recipientId:string;saved:boolean};
+      const state=await ports.favourites.set(user,body.recipientId,body.saved);
+      if(state==='unavailable')return reply.code(404).send({error:{code:'recipient_unavailable'}});
+      if(state==='limit')return reply.code(409).send({error:{code:'favourites_limit'}});
+      return {recipientId:body.recipientId,saved:state==='saved'};
+    }catch(error){return errorResponse(error,reply);}
+  });
   const searches=new Map<string,{at:number;count:number}>();
   app.post('/v1/ngn/wallet/recipients/search',async(request,reply)=>{
     reply.header('cache-control','no-store');

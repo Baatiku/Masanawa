@@ -18,7 +18,7 @@ import {createOfficialSocialSync} from './official_social_store.js';
 import {createOfficialSocialFetcher,createOfficialSocialInspector} from './official_social_import.js';
 import {createOfficialKnowledgeReader} from './public_official_knowledge.js';
 import {createUsernameStore} from './usernames.js';
-import {createGbRecipientDirectory} from './gb_wallet/recipient_directory.js';
+import {createGbRecipientDirectory,createCitizenvoiceFavourites} from './gb_wallet/recipient_directory.js';
 import {flutterwaveTransportConfiguration} from "./gb_data/transport_configuration.js";
 import {reviewedMbCallRequired} from "./gb_calls/public_token_policy.js";
 import {qualifiedNgnExchange} from "./gb_wallet/ngn_qualification.js";
@@ -2062,7 +2062,7 @@ export async function startGatewayService(
     }:undefined);
   const ngnSendReview:GatewayAppOptions['ngnSendReview']=options.appOptions?.ngnSendReview??
     (ngnSpending&&ngnTransfers&&featurePool&&sessions&&featureTenant&&mbSendReviewSecret&&Buffer.byteLength(mbSendReviewSecret)>=32?{
-      authorize:resolveFeatureFan,resolveRecipient:createGbRecipientDirectory(featurePool).resolve,searchRecipients:createGbRecipientDirectory(featurePool).search,balance:ngnSpending.balance,transfer:ngnTransfers.transfer,readTransfer:ngnTransfers.readTransfer,reviewSecret:mbSendReviewSecret,
+      authorize:resolveFeatureFan,resolveRecipient:createGbRecipientDirectory(featurePool).resolve,searchRecipients:createGbRecipientDirectory(featurePool).search,recentRecipients:createGbRecipientDirectory(featurePool).recent,favourites:createCitizenvoiceFavourites(featurePool),balance:ngnSpending.balance,transfer:ngnTransfers.transfer,readTransfer:ngnTransfers.readTransfer,reviewSecret:mbSendReviewSecret,
     }:undefined);
   const ngnRequests:GatewayAppOptions['ngnRequests']=options.appOptions?.ngnRequests??
     (ngnSendReview&&featurePool?{authorize:resolveFeatureFan,resolveRecipient:ngnSendReview.resolveRecipient,store:createPostgresNgnRequestRepository(featurePool)}:undefined);
@@ -2332,6 +2332,10 @@ export async function startGatewayService(
       directNgn:true,
       ...(composedBrowserPush?{browserPush:composedBrowserPush}:{}),...(composedCustomerMemory?{customerMemory:composedCustomerMemory}:{}),...(composedMessageControls?{messageControls:composedMessageControls}:{}),
       ...(directNgnWallet?{directNgnWallet}:{}),...(ngnSendReview?{ngnSendReview}:{}),...(ngnRequests?{ngnRequests}:{}),...(ngnCalls?{ngnCalls}:{}),...(ngnRelay?{ngnCallRelay:ngnRelay}:{}),...(ngnDataCatalogue?{ngnDataCatalogue}:{}),...(ngnDataPurchases?{ngnDataPurchases}:{}),
+      ...(featurePool&&customerAuth&&billingFinancialAuthorizer&&otpPepper?{whatsappPhoneVerification:{pool:featurePool,pepper:otpPepper,sessionKey:env.MASANAWA_WHATSAPP_ENABLED==='true'&&env.MASANAWA_WHATSAPP_MODE==='linked-device'?env.MASANAWA_WHATSAPP_SESSION_KEY??'':'',
+        ...(env.MASANAWA_CITIZENVOICE_WHATSAPP_OTP_CHANNEL?.trim()?{channelId:env.MASANAWA_CITIZENVOICE_WHATSAPP_OTP_CHANNEL.trim()}:{}),
+        authorize:(header:string|undefined)=>billingFinancialAuthorizer!.authorize({authorizationHeader:header}),
+        beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header})}}:{}),
       ...(directNgnWallet&&featurePool&&customerAuth?{whatsappLinks:{pool:featurePool,authorize:directNgnWallet.authorize,
         forumReplyChannels:(env.MASANAWA_CITIZENVOICE_WHATSAPP_FORUM_REPLY_CHANNELS??'').split(',').map(x=>x.trim()).filter(x=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)&&['PILOT','FORUM','PARTICIPATION'].every(scope=>(env['MASANAWA_CITIZENVOICE_WHATSAPP_'+scope+'_CHANNELS']??'').split(',').map(y=>y.trim()).includes(x))),
         beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header})}}:{}),
