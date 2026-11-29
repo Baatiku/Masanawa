@@ -29,6 +29,7 @@ beforeAll(async()=>{
  CREATE TABLE identity.users(tenant_id text,user_id text,state text,PRIMARY KEY(tenant_id,user_id));
  CREATE TABLE security.platform_user_profiles(tenant_id text,user_id text,display_name text,
  first_name text,last_name text,contact_phone text,phone text,email text,created_at timestamptz);
+ CREATE TABLE security.citizenvoice_verified_phones(tenant_id text,user_id text,phone text,PRIMARY KEY(tenant_id,user_id),UNIQUE(tenant_id,phone));
  CREATE TABLE security.platform_account_controls(tenant_id text,user_id text,state text,until_at timestamptz);
  CREATE TABLE talks.public_profiles(tenant_id text,user_id text,handle text,display_name text,
  bio text DEFAULT '',avatar_url text,talks_json jsonb DEFAULT '[]',updated_at timestamptz DEFAULT now(),
@@ -87,6 +88,8 @@ it('searches name/handle prefixes and exact private contacts only, honoring tena
  // A collected signup contact is not proof of phone ownership.
  expect(await directory.search(actor,'08031236428')).toEqual([]);
  await db.query('UPDATE security.platform_user_profiles SET phone=$1 WHERE tenant_id=$2 AND user_id=$3',['+2348031236428','t','find']);
+ expect(await directory.search(actor,'08031236428')).toEqual([]);
+ await db.query('INSERT INTO security.citizenvoice_verified_phones VALUES($1,$2,$3)',['t','find','+2348031236428']);
  for(const alias of ['08031236428','8031236428','+2348031236428','002348031236428']){
   expect(await directory.search(actor,alias)).toMatchObject([{userId:'find'}]);
  }

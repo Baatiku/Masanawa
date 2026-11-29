@@ -17,8 +17,9 @@ describe('verified Nigerian transfer aliases',()=>{
   await directory.search({tenantId:'tenant',userId:'sender'},'8031234567');
   expect(query).toHaveBeenCalledTimes(1);
   const [sql,params]=query.mock.calls[0]!;
-  expect(sql).toContain('s.phone IN ($3,$4)');
+  expect(sql).toContain('security.citizenvoice_verified_phones');
+  expect(sql).toContain('s.phone=$3');
   expect(sql).not.toContain('s.contact_phone');
-  expect(params).toEqual(['tenant','sender','+2348031234567','08031234567']);
+  expect(params).toEqual(['tenant','sender','+2348031234567']);
  });
 });

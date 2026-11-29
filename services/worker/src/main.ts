@@ -2,6 +2,7 @@ import {createNewsFeedPoller} from './jobs/home_feed/news_import.js';
 import {createWhatsAppWorker} from './jobs/whatsapp.js';
 import {createWhatsAppMemoryWorker} from './jobs/whatsapp_memory.js';
 import {createLinkedDeviceManager} from './jobs/whatsapp_linked.js';
+import {createWhatsAppPhoneOtpWorker} from './jobs/whatsapp_phone_otp.js';
 import {workerProductJobs} from './product_jobs.js';
 import {createConfiguredStatusObjectStore} from "@masanawa/providers";
 import {createCreatorMediaCleanup} from "./jobs/creator/media_deletions.js";
@@ -147,12 +148,13 @@ export async function startWorkerService(
       linkedManager=createLinkedDeviceManager({pool:database.pool,sessionKey:env.MASANAWA_WHATSAPP_SESSION_KEY,env});
       const manager=linkedManager;
       const whatsapp=createWhatsAppWorker({pool:database.pool,env,send:manager.send,sendVoice:manager.sendVoice,transcribe:manager.transcribe});
+      const phoneOtp=createWhatsAppPhoneOtpWorker({pool:database.pool,sessionKey:env.MASANAWA_WHATSAPP_SESSION_KEY,channels:manager.connectedMessagingChannels,send:manager.send});
       const memory=createWhatsAppMemoryWorker({pool:database.pool,env});
       whatsappMemory=createJobScheduler({runOnce:memory.runOnce,enabled:()=>!drain.isDraining(),intervalMs:15_000,
         onError:()=>process.stderr.write(JSON.stringify({event:'whatsapp.memory.retry',reason:'database_unavailable'})+'\n')});
       whatsappSockets=createJobScheduler({runOnce:manager.runOnce,enabled:()=>!drain.isDraining(),intervalMs:5000,
         onError:()=>process.stderr.write(JSON.stringify({event:'whatsapp.linked.reconnect',reason:'socket_or_database_unavailable'})+'\n')});
-      whatsappDispatch=createJobScheduler({runOnce:whatsapp.runOnce,enabled:()=>!drain.isDraining(),intervalMs:5000,
+      whatsappDispatch=createJobScheduler({runOnce:async()=>{await phoneOtp.runOnce();await whatsapp.runOnce();},enabled:()=>!drain.isDraining(),intervalMs:5000,
         onError:()=>process.stderr.write(JSON.stringify({event:'whatsapp.dispatch.retry',reason:'database_or_provider_unavailable'})+'\n')});
     }
     // No provider re-execution. Recovery only settles abandoned turn receipts.

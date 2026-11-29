@@ -43,9 +43,8 @@ export function createGbRecipientDirectory(pool:Pick<Pool,'query'>){
    if(term.kind==='email')predicate=`EXISTS(SELECT 1 FROM security.platform_user_profiles s
     WHERE s.tenant_id=p.tenant_id AND s.user_id=p.user_id AND lower(s.email)=$3)`;
    else if(term.kind==='phone'){
-    values.push(term.localPhone??term.value);
-    predicate=`EXISTS(SELECT 1 FROM security.platform_user_profiles s WHERE s.tenant_id=p.tenant_id
-     AND s.user_id=p.user_id AND s.phone IN ($3,$4))`;
+    predicate=`EXISTS(SELECT 1 FROM security.citizenvoice_verified_phones s WHERE s.tenant_id=p.tenant_id
+     AND s.user_id=p.user_id AND s.phone=$3)`;
    }else{
     values[2]=term.value.replace(/[\\%_]/gu,'\\$&')+'%';
     if(term.kind==='username')predicate=`lower(p.handle) LIKE $3 ESCAPE '\\'`;
