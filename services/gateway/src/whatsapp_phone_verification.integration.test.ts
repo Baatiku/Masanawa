@@ -18,7 +18,11 @@ beforeAll(async()=>{
  CREATE TABLE security.platform_user_profiles(tenant_id text,user_id text,contact_phone text,phone text);
  CREATE TABLE security.whatsapp_channels(tenant_id text,channel_id uuid,state text,enabled boolean,call_target_channel_id uuid,lease_expires_at timestamptz,PRIMARY KEY(tenant_id,channel_id));
  CREATE TABLE security.whatsapp_assistants(tenant_id text,channel_id uuid,number_purpose text,PRIMARY KEY(tenant_id,channel_id));
- INSERT INTO identity.users VALUES('tenant','customer','active'),('tenant','other','active');
+ CREATE TABLE security.whatsapp_threads(thread_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),tenant_id text NOT NULL,channel_id uuid NOT NULL,customer_wa_id text NOT NULL,account_match text DEFAULT 'unknown',account_match_checked_at timestamptz,UNIQUE(tenant_id,channel_id,customer_wa_id),UNIQUE(tenant_id,thread_id));
+ CREATE TABLE security.whatsapp_account_links(tenant_id text,thread_id uuid,user_id text,revoked_at timestamptz,PRIMARY KEY(tenant_id,thread_id));
+ CREATE TABLE security.whatsapp_access_grants(tenant_id text,thread_id uuid,user_id text,scope text);
+ CREATE TABLE security.whatsapp_audit(event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,tenant_id text,channel_id uuid,actor_id text,action text,metadata jsonb);
+ INSERT INTO identity.users VALUES('tenant','customer','active'),('tenant','other','active'),('tenant','linker','active');
  INSERT INTO security.platform_user_profiles VALUES('tenant','customer','08031234567',NULL);
  `);
  await db.exec(await readFile(new URL('../../../packages/security/migrations/0200_citizenvoice_verified_phone.sql',import.meta.url),'utf8'));
@@ -80,4 +84,21 @@ it('rejects expired challenges and locks a delivered code after five incorrect a
  await db.query("UPDATE security.citizenvoice_phone_challenges SET state='sent',attempts=0,expires_at=clock_timestamp()-interval '1 second' WHERE challenge_id=$1",[id]);
  expect((await service.confirm(other,id,code)).status).toBe(409);
  expect((await service.read(other)).verified).toBe(false);
+});
+
+it('links the exact OTP service thread only with fresh explicit consent, without a financial or read grant',async()=>{
+ const linker={tenantId:'tenant',userId:'linker'};
+ const started=await service.start(linker,'08031234569');expect(started.status).toBe(202);
+ const id=(started.body as {challengeId:string}).challengeId,code=await issuedCode(id);
+ await db.query("UPDATE security.citizenvoice_phone_challenges SET state='sent',ciphertext=NULL WHERE challenge_id=$1",[id]);
+ expect(await service.confirm(linker,id,code,true)).toEqual({status:200,body:{verified:true,phone:'+2348031234569',transferId:'8031234569',whatsappLinked:true}});
+ const rows=await db.query<{user_id:string;customer_wa_id:string;channel_id:string}>(`SELECT l.user_id,t.customer_wa_id,t.channel_id FROM security.whatsapp_account_links l JOIN security.whatsapp_threads t USING(tenant_id,thread_id)`);
+ expect(rows.rows).toEqual([{user_id:'linker',customer_wa_id:'2348031234569@s.whatsapp.net',channel_id:channel}]);
+ expect((await db.query('SELECT * FROM security.whatsapp_access_grants')).rows).toHaveLength(0);
+ expect((await db.query("SELECT * FROM security.whatsapp_audit WHERE action='customer.linked'")).rows).toHaveLength(1);
+ expect((await service.confirm(linker,id,code,true)).body).toMatchObject({whatsappLinked:true});
+ await db.query("UPDATE security.whatsapp_account_links SET revoked_at=clock_timestamp() WHERE user_id='linker'");
+ expect((await service.confirm(linker,id,code,true)).body).toMatchObject({whatsappLinked:false});
+ expect((await db.query("SELECT * FROM security.whatsapp_account_links WHERE revoked_at IS NULL")).rows).toHaveLength(0);
+ expect((await db.query("SELECT * FROM security.whatsapp_audit WHERE action='customer.linked'")).rows).toHaveLength(1);
 });
