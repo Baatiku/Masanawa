@@ -25,7 +25,7 @@ def migrate(compose, runtime, *, web_only=False):
     aliases=cv.get('MASANAWA_API_ADDITIONAL_HOSTS','').split()
     for host in ('api.masanawa.com','api.chatmeup.online','api.ourmandate.online'):
         if host != old and host not in aliases: aliases.append(host)
-    if any(host not in ('api.masanawa.com','api.chatmeup.online') for host in aliases):
+    if any(host not in ('api.masanawa.com','api.chatmeup.online','api.ourmandate.online') for host in aliases):
         raise ValueError('Unexpected proxy aliases')
     origins=rv.get('MASANAWA_WEB_ALLOWED_ORIGINS','').split(',')
     origins=[x for x in origins if x]
