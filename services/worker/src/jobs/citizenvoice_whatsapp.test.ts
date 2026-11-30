@@ -21,7 +21,7 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(wantsData('How do I protect my personal data?')).toBe(false);
   expect(wantsAccountRegistration('How do I register my business with CAC?')).toBe(false);
   expect(wantsAccountRegistration('Create my account')).toBe(true);
-  expect(wantsAccountLink('Please link my account')).toBe(true);
+  expect(wantsAccountLink('Please link my account')).toBe(true);\n  expect(wantsAccountLink('Link my OurMandate account')).toBe(true);
  });
  it('recognizes standard Hausa account intents, preserves business disambiguation and respects language preference',()=>{
   for(const prompt of ['Yi min rajista','Buɗe min asusu','Buɗe sabon asusu a OurMandate','Buɗe sabon asusu a Citizenvoice'])expect(wantsAccountRegistration(prompt)).toBe(true);
@@ -49,7 +49,7 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(wantsData('I need personal data protection advice')).toBe(false);
   expect(wantsData('I want data privacy guidance')).toBe(false);
   expect(wantsAccountRegistration('How can I open an account with my bank?')).toBe(false);
-  expect(wantsAccountRegistration('Create my account on Citizenvoice')).toBe(true);
+  expect(wantsAccountRegistration('Create my account on Citizenvoice')).toBe(true);\n  expect(wantsAccountRegistration('Create my account on OurMandate')).toBe(true);
   expect(wantsAccountLink('Link my account to my bank')).toBe(false);
  });
  it('resumes a state news request only from a delivered news context',()=>{
