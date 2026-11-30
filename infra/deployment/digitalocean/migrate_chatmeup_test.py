@@ -17,7 +17,7 @@ class MigrationTest(unittest.TestCase):
    m.migrate(c,r)
    values=dict(x.split('=',1) for x in r.read_text().splitlines())
    self.assertEqual(values['MASANAWA_WEB_ALLOWED_ORIGINS'].count('https://ourmandate.online'),1)
-   self.assertEqual(values['MASANAWA_WEB_BASE_URL'],'https://app.chatmeup.online')
+   self.assertEqual(values['MASANAWA_WEB_BASE_URL'],'https://ourmandate.online')
  def test_web_release_preserves_api_and_external_callbacks(self):
   with tempfile.TemporaryDirectory() as d:
    c=Path(d)/'compose.env';r=Path(d)/'runtime.env'
@@ -30,7 +30,7 @@ class MigrationTest(unittest.TestCase):
    self.assertEqual(v['MASANAWA_NGN_CALLS_ENABLED'],'false')
    self.assertEqual(v['MASANAWA_OPS_ADMIN_GRANTS_JSON'],'preserved-fixture')
    self.assertEqual(v['MASANAWA_BILLING_REDIRECT_URL'],'https://ourmandate.online/?tab=wallet')
-   r.write_text(r.read_text().replace('https://app.chatmeup.online/?tab=wallet','https://external.example/return'))
+   r.write_text(r.read_text().replace('https://ourmandate.online/?tab=wallet','https://external.example/return'))
    m.migrate(c,r,web_only=True)
    self.assertIn('https://external.example/return',r.read_text())
 if __name__=='__main__':unittest.main()
