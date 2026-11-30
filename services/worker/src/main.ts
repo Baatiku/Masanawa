@@ -1,4 +1,6 @@
 import {createNewsFeedPoller} from './jobs/home_feed/news_import.js';
+import {createAiEditorialRepository} from "@masanawa/postgres";
+import {createEditorialGenerator} from "./jobs/home_feed/ai_editorial_generator.js";
 import {createWhatsAppWorker} from './jobs/whatsapp.js';
 import {createWhatsAppMemoryWorker} from './jobs/whatsapp_memory.js';
 import {createLinkedDeviceManager} from './jobs/whatsapp_linked.js';
@@ -127,6 +129,7 @@ export async function startWorkerService(
   let creatorMediaCleanup: ReturnType<typeof createJobScheduler> | undefined;
   let feedPublisher: ReturnType<typeof createJobScheduler> | undefined;
   let newsImporter: ReturnType<typeof createJobScheduler> | undefined;
+  let aiEditorial: ReturnType<typeof createJobScheduler> | undefined;
   let financialNotices: ReturnType<typeof createJobScheduler> | undefined;
   let newsNotices: ReturnType<typeof createJobScheduler> | undefined;
   let p2pExpiry: ReturnType<typeof createJobScheduler> | undefined;
@@ -210,6 +213,15 @@ export async function startWorkerService(
       intervalMs:5*60_000,
       onError:()=>process.stderr.write(JSON.stringify({event:'news_ingest.retry',reason:'feed_unavailable'})+'\n'),
     });
+    if(newsTenantId&&newsEnabled){
+      const editorial=createAiEditorialRepository(database.pool);
+      const generator=createEditorialGenerator(env);
+      aiEditorial=createJobScheduler({runOnce:async()=>{
+        await editorial.assess(newsTenantId);
+        if(generator&&!drain.isDraining())await editorial.generateOne(newsTenantId,generator.model,generator.generate);
+      },enabled:()=>!drain.isDraining(),
+        intervalMs:5*60_000,onError:()=>process.stderr.write(JSON.stringify({event:"ai_editorial.assess_retry",reason:"database_unavailable"})+"\n")});
+    }
     // Durable scheduled posts use the canonical feed editorial CAS and audit.
     // Polling needs no new queue or manual feature enablement.
     if (!liteMode) {
@@ -370,6 +382,7 @@ export async function startWorkerService(
       jobsHealth: () => [
         schedulerHealth("scheduled_feed", feedPublisher),
         schedulerHealth("news_ingest", newsImporter),
+        schedulerHealth("ai_editorial_assessment", aiEditorial),
         schedulerHealth("creator_media_cleanup", creatorMediaCleanup),
         schedulerHealth("msnw_obligations", msnwObligationRecovery),
         schedulerHealth("msnw_merchant_settlement", msnwMerchantSettlements),
@@ -407,6 +420,7 @@ export async function startWorkerService(
       onAfterClose: async () => {
         await feedPublisher?.stop();
       await newsImporter?.stop();
+      await aiEditorial?.stop();
     await creatorMediaCleanup?.stop();
         await msnwObligationRecovery?.stop();
         await msnwMerchantSettlements?.stop();
@@ -428,6 +442,7 @@ export async function startWorkerService(
     });
     feedPublisher?.start();
     newsImporter?.start();
+    aiEditorial?.start();
     creatorMediaCleanup?.start();
     msnwObligationRecovery?.start();
     msnwMerchantSettlements?.start();

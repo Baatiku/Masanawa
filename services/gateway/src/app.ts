@@ -105,6 +105,7 @@ export interface ReadinessCheck {
 }
 
 export interface GatewayAppOptions {
+  readonly aiEditorial?:{read(postId:string):Promise<unknown>};
   readonly civicResponse?:Parameters<typeof registerCivicResponseRoutes>[1];
   readonly civicRatings?:CivicRatingPorts;
   readonly whatsappLinks?:WhatsAppLinkPorts;
@@ -1027,7 +1028,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     );
   }
 
-  registerPlatformContributorRoutes(app);
+  registerPlatformContributorRoutes(app,options.aiEditorial);
   if(options.browserPush)registerBrowserPushRoutes(app,options.browserPush);
   if(options.customerMemory)registerCustomerMemoryRoutes(app,options.customerMemory);
   if(options.civicResponse)registerCivicResponseRoutes(app,options.civicResponse);

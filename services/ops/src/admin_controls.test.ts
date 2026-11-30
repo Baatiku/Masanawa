@@ -7,7 +7,7 @@ import {createUserAdmin} from './user_admin.js';
 import {createContentAdmin} from './content_admin.js';
 import {createDataAdmin} from './data_admin.js';
 const access='Bearer '+mintPlatformSessionToken('access');
-function fixture(){const query=vi.fn(async(_sql:string,_args:unknown[])=>({rows:[] as Record<string,unknown>[]}));const authorize=vi.fn(async()=>({tenantId:'tenant_a',actorId:'user_admin',name:'Admin',capabilities:['*']}));return {query,authorize,pool:{query} as unknown as Pick<Pool,'query'>};}
+function fixture(){const query=vi.fn(async(_sql:string,_args:unknown[])=>({rows:[] as Record<string,unknown>[]}));const authorize=vi.fn(async()=>({tenantId:'tenant_a',actorId:'user_admin',name:'Admin',capabilities:['*']}));return {query,authorize,pool:{query} as unknown as Pool};}
 const bundle={version:'review_1',country:'NG',network:'MTN',billerCode:'BIL001',itemCode:'MD001',allowanceGb:1,allowanceMb:1000,validityDays:30,providerAmount:'500.00',evidenceRef:'evidence_001',reviewedBy:'user_reviewer',reviewedAt:'2026-01-01T00:00:00Z',expiresAt:'2030-01-01T00:00:00Z',enabled:true};
 describe('operational administrator controls',()=>{
  it('cannot grant capabilities the actor does not own',async()=>{const f=fixture();f.authorize.mockResolvedValue({tenantId:'tenant_a',actorId:'user_admin',name:'Admin',capabilities:['roles.write','dashboard.read']});await expect(createRoleAdmin(f).put(access,{userId:'user_other',capabilities:['wallet.adjust.write'],expectedRevision:0})).rejects.toMatchObject({statusCode:403});expect(f.query).not.toHaveBeenCalled();});

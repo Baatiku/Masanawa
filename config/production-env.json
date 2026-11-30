@@ -359,6 +359,27 @@
       "description": "Production configuration for MASANAWA_BOOTSTRAP_PLATFORM_AGENTS."
     },
     {
+      "name": "MASANAWA_CITIZENVOICE_EDITORIAL_GEMINI_KEY",
+      "owner": "worker/home-feed",
+      "classification": "secret",
+      "requiredIn": [],
+      "description": "Dedicated platform-owned Gemini editorial credential; never use or expose customer conversation or WhatsApp keys."
+    },
+    {
+      "name": "MASANAWA_CITIZENVOICE_EDITORIAL_GEMINI_MODEL",
+      "owner": "worker/home-feed",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Explicit reviewed Gemini text model for the isolated editorial draft adapter; no implicit fallback."
+    },
+    {
+      "name": "MASANAWA_CITIZENVOICE_EDITORIAL_GENERATION_ENABLED",
+      "owner": "worker/home-feed",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Default off; allow bounded, review-only public editorial draft generation on the existing Worker, separately from the tenant editorial policy."
+    },
+    {
       "name": "MASANAWA_CITIZENVOICE_WHATSAPP_BILLS_CHANNELS",
       "owner": "worker/whatsapp",
       "classification": "public",
@@ -970,6 +991,13 @@
       "description": "Optional text and multimodal Gemini model for evidence-based incident interviews; defaults to gemini-3.6-flash."
     },
     {
+      "name": "MASANAWA_ROOM_NOTICE_WORKER_ID",
+      "owner": "services/worker",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Optional feature configuration consumed by services/worker/src/main.ts; absence must use that feature's explicit unavailable/default behavior."
+    },
+    {
       "name": "MASANAWA_ROOMS_MEMBERSHIP_ENABLED",
       "owner": "services/gateway",
       "classification": "public",
@@ -978,13 +1006,6 @@
     },
     {
       "name": "MASANAWA_ROOMS_TEACHER_WORKER_ID",
-      "owner": "services/worker",
-      "classification": "public",
-      "requiredIn": [],
-      "description": "Optional feature configuration consumed by services/worker/src/main.ts; absence must use that feature's explicit unavailable/default behavior."
-    },
-    {
-      "name": "MASANAWA_ROOM_NOTICE_WORKER_ID",
       "owner": "services/worker",
       "classification": "public",
       "requiredIn": [],
@@ -1427,13 +1448,6 @@
       "description": "Production configuration for NOWPAYMENTS_API_KEY."
     },
     {
-      "name": "NOWPAYMENTS_CONVERSIONS_ENABLED",
-      "owner": "gateway/crypto",
-      "classification": "public",
-      "requiredIn": [],
-      "description": "Production configuration for NOWPAYMENTS_CONVERSIONS_ENABLED."
-    },
-    {
       "name": "NOWPAYMENTS_CONVERSION_ENABLED",
       "owner": "gateway/crypto",
       "classification": "public",
@@ -1446,6 +1460,13 @@
       "classification": "public",
       "requiredIn": [],
       "description": "Production configuration for NOWPAYMENTS_CONVERSION_PROVIDER_CODES."
+    },
+    {
+      "name": "NOWPAYMENTS_CONVERSIONS_ENABLED",
+      "owner": "gateway/crypto",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Production configuration for NOWPAYMENTS_CONVERSIONS_ENABLED."
     },
     {
       "name": "NOWPAYMENTS_CUSTODY_ENABLED",
@@ -1497,13 +1518,6 @@
       "description": "Production configuration for NOWPAYMENTS_IPN_SECRET."
     },
     {
-      "name": "NOWPAYMENTS_PAYOUTS_ENABLED",
-      "owner": "gateway/crypto",
-      "classification": "public",
-      "requiredIn": [],
-      "description": "Production configuration for NOWPAYMENTS_PAYOUTS_ENABLED."
-    },
-    {
       "name": "NOWPAYMENTS_PAYOUT_2FA_READY",
       "owner": "gateway/crypto",
       "classification": "public",
@@ -1551,6 +1565,13 @@
       "classification": "secret",
       "requiredIn": [],
       "description": "Production configuration for NOWPAYMENTS_PAYOUT_VERIFICATION_CODE."
+    },
+    {
+      "name": "NOWPAYMENTS_PAYOUTS_ENABLED",
+      "owner": "gateway/crypto",
+      "classification": "public",
+      "requiredIn": [],
+      "description": "Production configuration for NOWPAYMENTS_PAYOUTS_ENABLED."
     },
     {
       "name": "NOWPAYMENTS_RELAY_URL",

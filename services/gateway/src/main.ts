@@ -1,3 +1,4 @@
+import {createAiEditorialRepository} from "@masanawa/postgres";
 import {parseApprovedBills} from './ngn_bills/service.js';
 import {createBillJournal} from './ngn_bills/journal.js';
 import {captureCivicAssessmentHistory} from './civic_rating_routes.js';
@@ -2349,6 +2350,7 @@ export async function startGatewayService(
       ...(ngnWallet ? { ngnWallet } : {}),
       ...(composedPrivateChatMedia ? { privateChatMedia: composedPrivateChatMedia } : {}),
       ...(customerAuth ? { customerAuth } : {}),
+      ...(featurePool&&featureTenant?{aiEditorial:{read:(postId:string)=>createAiEditorialRepository(featurePool).read(featureTenant,postId)}}:{}),
       ...(featurePool&&sessions&&featureTenant&&customerAuth?{civicRatings:{pool:featurePool,publicTenantId:featureTenant,authorize:resolveFeatureFan,beforeWrite:(header:string|undefined)=>customerAuth!.authorizeSensitiveMutation({authorizationHeader:header})}}:{}),
       ...(featurePool&&sessions&&featureTenant?{civicResponse:{
         repository:createCivicResponseRepository(featurePool),authorize:resolveFeatureFan,
