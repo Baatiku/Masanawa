@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {recentServiceTasks,serviceTaskCommand,taskCheckpoint,checkedServiceTask} from './citizenvoice_tasks.js';
+import {recentServiceTasks,serviceTaskCommand,serviceTaskKey,selectServiceTask,taskCheckpoint,checkedServiceTask} from './citizenvoice_tasks.js';
 describe('Read-only service task resumption',()=>{
  it('recognizes explicit task commands without intercepting purchases or ordinary questions',()=>{
   expect(serviceTaskCommand('Resume news')).toBe('news');
@@ -57,4 +57,23 @@ it('retains distinct permitted wallet navigation checkpoints without duplicating
   {kind:'wallet',action:'request'},{kind:'data'}]);
  expect(recentServiceTasks(rows,{news:false,civic:false,wallet:true,bills:false,data:false})).toEqual([
   {kind:'wallet',action:'send'},{kind:'wallet',action:'request'}]);
+});
+
+it('keeps multiple distinct typed information tasks rather than overwriting a different state, guide or room',()=>{
+ const rows=[{service_task:{kind:'news',state:'kano'}},{service_task:{kind:'news',state:'lagos'}},{service_task:{kind:'news',state:'kano'}},
+  {service_task:{kind:'civic',selector:{article:'tenancy',state:'kano'}}},{service_task:{kind:'civic',selector:{article:'arrest'}}},
+  {service_task:{kind:'forum',selector:{kind:'topics',room:'cac'}}},{service_task:{kind:'forum',selector:{kind:'topics',room:'nimc'}}}];
+ expect(recentServiceTasks(rows,{news:true,civic:true,forum:true})).toHaveLength(6);
+ expect(recentServiceTasks(rows,{news:false,civic:true,forum:false})).toHaveLength(2);
+});
+
+it('selects a stable exact task across intervening requests, never infers a replacement or a private target',()=>{
+ const tasks=recentServiceTasks([{service_task:{kind:'news',state:'kano'}},{service_task:{kind:'news',state:'lagos'}},
+  {service_task:{kind:'civic',selector:{article:'tenancy',state:'kano'}}},{service_task:{kind:'data'}}],{news:true,civic:true,data:true});
+ expect(tasks.map(serviceTaskKey)).toEqual(['news:kano','news:lagos','civic:article:tenancy:kano','data']);
+ expect(selectServiceTask(tasks,serviceTaskCommand('Resume task news:lagos')!)).toEqual({kind:'news',state:'lagos'});
+ expect(selectServiceTask(tasks,serviceTaskCommand('Ci gaba da aiki civic:article:tenancy:kano')!)).toEqual({kind:'civic',selector:{article:'tenancy',state:'kano'}});
+ expect(selectServiceTask(tasks,serviceTaskCommand('Resume task wallet:send')!)).toBeUndefined();
+ expect(selectServiceTask(tasks,serviceTaskCommand('Resume task news:plateau')!)).toBeUndefined();
+ expect(serviceTaskCommand('Resume task wallet:send 5000')).toBeNull();
 });

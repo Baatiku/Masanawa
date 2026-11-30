@@ -23,7 +23,7 @@ function setup(overrides:Record<string,unknown>,options:{env?:Record<string,stri
   const calls:{sql:string;parameters:unknown[]}[]=[];
   const pool={query:async(sql:string,params:unknown[]=[])=>{
     calls.push({sql,parameters:params});
-    if(sql.includes('RETURNING j.job_id'))return {rows:[{job_id:'job-1'}]};
+    if(sql.includes('SELECT job_id FROM security.whatsapp_jobs WHERE state=\'pending\'')||sql.includes('RETURNING j.job_id'))return {rows:[{job_id:'job-1'}]};
     if(sql.includes('SELECT j.job_id,j.kind'))return {rows:[{...row,...overrides}]};
     if(sql.includes('FROM security.whatsapp_gemini_keys WHERE tenant_id'))return {rows:options.geminiKeyCiphertext?
       [{key_id:'key-1',key_ciphertext:options.geminiKeyCiphertext}]:[]};
@@ -422,4 +422,28 @@ describe('Voice generation failure continuity',()=>{
   expect(mock.calls.some(c=>c.parameters.includes('live_unavailable')&&c.sql.includes('attempts>=16'))).toBe(true);
   expect(mock.calls.some(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'))).toBe(false);
  });
+});
+
+it('leases each candidate immediately before processing and marks interrupted sends and their message projection uncertain',async()=>{
+ const mock=setup({body:'Hello'});
+ await mock.worker.runOnce();
+ const snapshot=mock.calls.findIndex(c=>c.sql.includes("SELECT job_id FROM security.whatsapp_jobs WHERE state='pending'"));
+ const lease=mock.calls.findIndex(c=>c.sql.includes('RETURNING j.job_id'));
+ expect(snapshot).toBeGreaterThanOrEqual(0);expect(lease).toBeGreaterThan(snapshot);
+ expect(mock.calls[lease]?.parameters).toEqual(['job-1']);
+ const stale=mock.calls.find(c=>c.sql.includes('WITH interrupted AS'));
+ expect(stale?.sql).toContain("delivery_state='uncertain'");expect(stale?.sql).toContain('m.provider_message_id IS NULL');
+});
+
+it('resumes the exact earlier state task instead of the most recent one',async()=>{
+ const channelId='12345678-1234-1234-1234-123456789abc';
+ const env={MASANAWA_CITIZENVOICE_WHATSAPP_PILOT_CHANNELS:channelId,MASANAWA_WEB_BASE_URL:'https://example.com'};
+ const provider=vi.fn(async()=>Response.json({items:[]}));
+ const mock=setup({channel_id:channelId,body:'Resume task news:lagos'}, {env,fetch:provider as unknown as typeof fetch,
+  taskHistory:[{service_task:{kind:'news',state:'kano'}},{service_task:{kind:'news',state:'lagos'}}]});
+ await mock.worker.runOnce();
+ expect(provider).toHaveBeenCalledWith('https://example.com/api/news?state=lagos',expect.anything());
+ const absent=setup({channel_id:channelId,body:'Resume task news:plateau'}, {env,fetch:provider as unknown as typeof fetch,taskHistory:[{service_task:{kind:'news',state:'lagos'}}]});
+ await absent.worker.runOnce();expect(provider).toHaveBeenCalledOnce();
+ expect(absent.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'))?.parameters[3]).toContain('could not find');
 });
