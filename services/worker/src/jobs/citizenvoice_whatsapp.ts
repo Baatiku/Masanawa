@@ -47,16 +47,16 @@ export function wantsData(text:string):boolean{
 }
 export function wantsAccountRegistration(text:string):boolean{
  const s=text.trim();
- if(/\b(?:bank|banking|banki|cac|business|company|corporate|school|email|facebook|google|whatsapp|third.party|kasuwanci|kamfani|makaranta)\b/i.test(s)&&!/\b(?:citizenvoice|chatmeup|masanawa)\b/i.test(s))return false;
+ if(/\b(?:bank|banking|banki|cac|business|company|corporate|school|email|facebook|google|whatsapp|third.party|kasuwanci|kamfani|makaranta)\b/i.test(s)&&!/\b(?:ourmandate|citizenvoice|chatmeup|masanawa)\b/i.test(s))return false;
  return /^(?:register|registration|sign up|create account|rajista|bu[ɗd]e (?:min )?asusu|yi (?:min )?rajista)[.!?]*$/iu.test(s)||
-  /(?:bu[ɗd]e|yi|[ƙk]ir[ƙk]iri)\s+(?:min\s+)?(?:sabon\s+)?(?:asusu|rajista)\b[^.!?\n]{0,45}\bcitizenvoice\b/iu.test(s)||
-  /\b(?:register|sign up|create (?:an?|my) account)\b[^.!?\n]{0,45}\b(?:citizenvoice|chatmeup|masanawa)\b/i.test(s)||
+  /(?:bu[ɗd]e|yi|[ƙk]ir[ƙk]iri)\s+(?:min\s+)?(?:sabon\s+)?(?:asusu|rajista)\b[^.!?\n]{0,45}\b(?:ourmandate|citizenvoice)\b/iu.test(s)||
+  /\b(?:register|sign up|create (?:an?|my) account)\b[^.!?\n]{0,45}\b(?:ourmandate|citizenvoice|chatmeup|masanawa)\b/i.test(s)||
   /^(?:please\s+)?(?:create|open|register|set up)\s+(?:an? |my |a new )?account[.!?]*$/i.test(s);
 }
 export function wantsAccountLink(text:string):boolean{
  const s=text.trim();
- if(/\b(?:bank|banking|banki|cac|business|company|corporate|email|facebook|google|kasuwanci|kamfani)\b/i.test(s)&&!/\b(?:citizenvoice|chatmeup|masanawa)\b/i.test(s))return false;
- return /^(?:ha[ɗd]a (?:min )?asusuna|ha[ɗd]a asusun citizenvoice|ha[ɗd]a (?:min )?asusu|link(?:\s+account)?)[.!?]*$/i.test(s)||
+ if(/\b(?:bank|banking|banki|cac|business|company|corporate|email|facebook|google|kasuwanci|kamfani)\b/i.test(s)&&!/\b(?:ourmandate|citizenvoice|chatmeup|masanawa)\b/i.test(s))return false;
+ return /^(?:ha[ɗd]a (?:min )?asusuna|ha[ɗd]a asusun (?:ourmandate|citizenvoice)|ha[ɗd]a (?:min )?asusu|link(?:\s+account)?)[.!?]*$/i.test(s)||
   /\b(?:link|connect)\s+(?:my |this )?(?:citizenvoice |chatmeup |masanawa |whatsapp )?account\b/i.test(s);
 }
 export function citizenvoiceIntent(text:string):'menu'|'news'|'unsupported'|'none'{
