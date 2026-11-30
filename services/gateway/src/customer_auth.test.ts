@@ -622,14 +622,14 @@ describe("customer authentication", () => {
     })).rejects.toMatchObject({ code: "UNAUTHORIZED", statusCode: 401 });
   });
 
-  it("renders and sends a branded ChatMeUp OTP email", async () => {
+  it("renders and sends a branded OurMandate OTP email", async () => {
     const rendered = renderMasanawaOtpEmail("123456");
-    expect(rendered.subject).toBe("Your ChatMeUp sign-in code");
+    expect(rendered.subject).toBe("Your OurMandate sign-in code");
     expect(rendered.text).toContain("123456");
-    expect(rendered.html).toContain("ChatMeUp");
+    expect(rendered.html).toContain("OurMandate");
     expect(rendered.html).toContain("123456");
     expect(rendered.html).not.toContain("#075E54");
-    expect(rendered.html).toContain("#25D366");
+    expect(rendered.html).toContain("#145C45");
     expect(rendered.html).not.toMatch(/#0121D2|#1DA4FD|#0A6FFA/u);
     expect(rendered.html).toContain('lang="en"');
     expect(rendered.html).toContain("monospace");
@@ -656,7 +656,7 @@ describe("customer authentication", () => {
     expect(payload).toMatchObject({
       from: "Masanawa <no-reply@example.test>",
       to: ["user@example.test"],
-      subject: "Your ChatMeUp sign-in code",
+      subject: "Your OurMandate sign-in code",
       text: expect.stringContaining("123456"),
       html: expect.stringContaining("123456"),
       attachments:[{filename:"masanawa-logo.png",content:expect.any(String),content_id:"masanawa-logo"}],

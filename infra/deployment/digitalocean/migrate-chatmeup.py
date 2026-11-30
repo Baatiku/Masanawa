@@ -19,29 +19,30 @@ def migrate(compose, runtime, *, web_only=False):
         return lines,values
     cl,cv=read(compose); rl,rv=read(runtime)
     old=cv.get('MASANAWA_API_HOST')
-    if old not in ('api.masanawa.com','api.chatmeup.online'):
+    if old not in ('api.masanawa.com','api.chatmeup.online','api.ourmandate.online'):
         raise ValueError('Unexpected existing API hostname; inspect before migration')
     # Keep primary hostname unchanged; add only the new alias.
     aliases=cv.get('MASANAWA_API_ADDITIONAL_HOSTS','').split()
-    for host in ('api.masanawa.com','api.chatmeup.online'):
+    for host in ('api.masanawa.com','api.chatmeup.online','api.ourmandate.online'):
         if host != old and host not in aliases: aliases.append(host)
-    if any(host not in ('api.masanawa.com','api.chatmeup.online') for host in aliases):
+    if any(host not in ('api.masanawa.com','api.chatmeup.online','api.ourmandate.online') for host in aliases):
         raise ValueError('Unexpected proxy aliases')
     origins=rv.get('MASANAWA_WEB_ALLOWED_ORIGINS','').split(',')
     origins=[x for x in origins if x]
-    if 'https://app.chatmeup.online' not in origins: origins.append('https://app.chatmeup.online')
-    runtime_changes={'MASANAWA_WEB_BASE_URL':'https://app.chatmeup.online',
+    for origin in ('https://ourmandate.online','https://app.ourmandate.online','https://app.chatmeup.online','https://app.masanawa.com'):
+        if origin not in origins: origins.append(origin)
+    runtime_changes={'MASANAWA_WEB_BASE_URL':'https://ourmandate.online',
                      'MASANAWA_WEB_ALLOWED_ORIGINS':','.join(origins)}
     if not web_only:
-        runtime_changes.update(MASANAWA_PUBLIC_BASE_URL='https://api.chatmeup.online',
-                               MASANAWA_AUTH_PUBLIC_BASE_URL='https://api.chatmeup.online')
+        runtime_changes.update(MASANAWA_PUBLIC_BASE_URL='https://api.ourmandate.online',
+                               MASANAWA_AUTH_PUBLIC_BASE_URL='https://api.ourmandate.online')
     # Preserve custom callbacks and provider credentials; migrate only known web origins.
     from urllib.parse import urlsplit, urlunsplit
     redirect=rv.get('MASANAWA_BILLING_REDIRECT_URL')
     if redirect:
         parsed=urlsplit(redirect)
-        if parsed.scheme=='https' and parsed.netloc in ('app.masanawa.com','web.masanawa.com'):
-            runtime_changes['MASANAWA_BILLING_REDIRECT_URL']=urlunsplit(parsed._replace(netloc='app.chatmeup.online'))
+        if parsed.scheme=='https' and parsed.netloc in ('app.masanawa.com','web.masanawa.com','app.chatmeup.online'):
+            runtime_changes['MASANAWA_BILLING_REDIRECT_URL']=urlunsplit(parsed._replace(netloc='ourmandate.online'))
     changes=[(compose,cl,{'MASANAWA_API_ADDITIONAL_HOSTS':' '.join(aliases)}),
              (runtime,rl,runtime_changes)]
     backup=compose.parent/('chatmeup-rollback-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))

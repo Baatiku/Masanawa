@@ -1,7 +1,7 @@
 import {publicWebOrigin} from '@masanawa/contracts';
 import type {PublicOfficialEvidence} from '@masanawa/agents';
 /** Bounded read-only projection of the same civic dossiers displayed on
- * app.masanawa.com. A web-profile publication is NOT an identity grant or a
+ * ourmandate.online. A web-profile publication is NOT an identity grant or a
  * government endorsement. The caller must independently bind the identity to
  * its approved backend dossier before invoking this reader.
  *

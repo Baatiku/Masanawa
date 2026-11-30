@@ -87,8 +87,8 @@ export function createWhatsAppWorker(input:Input){
       `${row.first_contact?`Ni ne ${row.assistant_name}, mataimakin AI na ${owner}. `:''}A yanzu ina samun matsala wajen ba da amsa mai inganci. Don Allah a sake gwadawa nan gaba kaɗan.`:
       `${row.first_contact?`I'm ${row.assistant_name}, an AI assistant helping ${owner}. `:''}I'm having trouble answering your question reliably right now. Please try again shortly.`;
     return ha?
-      `${row.first_contact?`Ni ne ${row.assistant_name}, mataimakin AI na Citizenvoice. `:''}A yanzu ba zan iya ba da amsa mai inganci ba. Don Allah a sake gwadawa nan gaba kaɗan, ko a nemi taimakon ma'aikaci idan abin yana da gaggawa.`:
-      `${row.first_contact?`I'm ${row.assistant_name}, Citizenvoice's AI assistant. `:''}I cannot give you a reliable answer right now. Please try again shortly, or ask for human support if this is urgent.`;
+      `${row.first_contact?`Ni ne ${row.assistant_name}, mataimakin AI na OurMandate. `:''}A yanzu ba zan iya ba da amsa mai inganci ba. Don Allah a sake gwadawa nan gaba kaɗan, ko a nemi taimakon ma'aikaci idan abin yana da gaggawa.`:
+      `${row.first_contact?`I'm ${row.assistant_name}, OurMandate's AI assistant. `:''}I cannot give you a reliable answer right now. Please try again shortly, or ask for human support if this is urgent.`;
   }
   async function complete(jobId:string,state:'completed'|'failed'|'uncertain',code:string|null=null){
     await input.pool.query(`WITH changed AS (
@@ -390,7 +390,7 @@ export function createWhatsAppWorker(input:Input){
           WHERE m.tenant_id=$1 AND m.thread_id=$2 AND m.channel_id=$3 AND m.direction='outbound' AND m.kind='text'
             AND m.delivery_state IN ('sent','delivered','read') AND m.created_at<$4
             AND m.created_at>=$4::timestamptz-interval '7 days'
-            AND (m.service_task IS NOT NULL OR (m.created_at>=$4::timestamptz-interval '24 hours' AND (m.body LIKE 'Citizenvoice News · %' OR m.body LIKE 'Citizenvoice civic guidance%' OR m.body LIKE 'Citizenvoice Forum · %')))
+            AND (m.service_task IS NOT NULL OR (m.created_at>=$4::timestamptz-interval '24 hours' AND ((m.body LIKE 'OurMandate News · %' OR m.body LIKE 'Citizenvoice News · %') OR m.body LIKE 'Citizenvoice civic guidance%' OR m.body LIKE 'Citizenvoice Forum · %')))
           ORDER BY m.created_at DESC,m.message_id DESC LIMIT 40`,[row.tenant_id,row.thread_id,row.channel_id,row.inbound_created_at]);
         const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic,forum:canReadPublicForum,wallet:canWallet,bills:canBills,data:canRecoverData});
         if(taskCommand==='list'){
@@ -421,8 +421,8 @@ export function createWhatsAppWorker(input:Input){
         if(hasDeliveredNewsContext(previous.rows[0]?.body))intent='news';
       }
       if(intent==='menu'&&skills.some(s=>s.id==='help')){
-        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun Citizenvoice cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',forum_compose:'Rubuta sabon batu a Forum (create topic in CAC)',forum_reply:'Aika saƙonka guda ɗaya domin dubawa bayan izini (reply in CAC: saƙonka)',bills:'Sayen katin waya da biyan kuɗin wuta',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
-        const menu=(ha?'Ayyukan Citizenvoice da ake da su a wannan lamba:\n':'Citizenvoice services available on this number:\n')+
+        const labels:Record<string,string>={help:'Bayanin ayyuka da taimako',link:'Haɗa asusun OurMandate cikin aminci',balance:'Duba kuɗin da ke cikin asusu bayan izini',data:'Duba tsare-tsaren data da saye',receipts:'Duba halin ciniki da rasit',support:'Taimakon abokan hulɗa',news:'Sabbin labarai daga kafafen watsa labarai',civic:'Bayanin haƙƙoƙi da ayyukan hukumomi (guide rights)',forum:'Karanta batutuwan da aka wallafa a Forum (forum rooms)',wallet:'Aika kuɗi, neman kuɗi da duba tarihin ciniki',forum_compose:'Rubuta sabon batu a Forum (create topic in CAC)',forum_reply:'Aika saƙonka guda ɗaya domin dubawa bayan izini (reply in CAC: saƙonka)',bills:'Sayen katin waya da biyan kuɗin wuta',news_digest:'Karɓar labarai kullum (subscribe news Kano)',forum_digest:'Karɓar bayanan Forum kullum (subscribe forum CAC)'};
+        const menu=(ha?'Ayyukan OurMandate da ake da su a wannan lamba:\n':'OurMandate services available on this number:\n')+
           skills.map(s=>'• '+(ha?(labels[s.id]??s.label):s.label)+(s.mode==='authenticated_web'?(ha?' (sai an shiga asusu)':' (secure sign-in)'):'')).join('\n')+
           (row.remember_context&&(canReadNews||canReadCivic||canReadPublicForum||canWallet||canBills||canRecoverData)?(ha?'\n• Ayyukan da ka duba kwanan nan (ayyukana)':'\n• Recently viewed services (my tasks)'):'')+
           (ha?'\n\nFaɗa min abin da kake buƙata.':'\n\nTell me what you need in your own words.');
@@ -438,7 +438,7 @@ export function createWhatsAppWorker(input:Input){
     }
     if(wantsAccountLink(body)){
       if(!allowed(row,'account_link')){
-        await secureReply(serviceHa?'Ba a kunna haɗa asusu a wannan lambar WhatsApp ba. Ka yi amfani da manhajar Citizenvoice.':'Secure account linking is not enabled on this WhatsApp number. Please use the Citizenvoice app.');return;
+        await secureReply(serviceHa?'Ba a kunna haɗa asusu a wannan lambar WhatsApp ba. Ka yi amfani da manhajar OurMandate.':'Secure account linking is not enabled on this WhatsApp number. Please use the OurMandate app.');return;
       }
       const code=randomBytes(12).toString('base64url');
       const codeHash=createHash('sha256').update(code).digest('hex');
@@ -448,7 +448,7 @@ export function createWhatsAppWorker(input:Input){
           WHERE tenant_id=$2 AND thread_id=$3 AND created_at>clock_timestamp()-interval '1 hour')<5
         RETURNING code_hash`,[codeHash,row.tenant_id,row.thread_id]);
       await secureReply(claim.rows.length?
-        (serviceHa?`Domin haɗa wannan tattaunawa da asusunka, shiga ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link sannan ka shigar da wannan lambar: ${code}. Za ta ƙare bayan minti goma. Kada ka ba kowa kalmar sirri ko OTP.`:`To securely link your WhatsApp chat, sign in to Citizenvoice at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link and enter this one-time code: ${code}. It expires in 10 minutes. Do not share your password or OTP.`):
+        (serviceHa?`Domin haɗa wannan tattaunawa da asusunka, shiga ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link sannan ka shigar da wannan lambar: ${code}. Za ta ƙare bayan minti goma. Kada ka ba kowa kalmar sirri ko OTP.`:`To securely link your WhatsApp chat, sign in to OurMandate at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link and enter this one-time code: ${code}. It expires in 10 minutes. Do not share your password or OTP.`):
         (serviceHa?'An yi buƙatun haɗa asusu da yawa. Ka sake gwadawa an jima.':'Too many linking requests. Please wait and try again later.'));return;
     }
     const balance=/\b(balance|wallet balance)\b/i.test(body)||/sauran ku[ɗd]i|ku[ɗd]in da ke cikin asusu/i.test(body);
@@ -461,16 +461,16 @@ export function createWhatsAppWorker(input:Input){
         WHERE l.tenant_id=$1 AND l.thread_id=$2 AND l.revoked_at IS NULL`,[row.tenant_id,row.thread_id]);
       const userId=ownership.rows[0]?.user_id as string|undefined;
       if(!userId){await secureReply(
-        serviceHa?'Sai ka ba da izinin duba bayanan asusunka daga cikin Citizenvoice. Rubuta LINK domin haɗa asusunka, sannan ka ba da izinin duba bayanai na minti goma.':'Account details require a recent, authenticated Citizenvoice authorization. Send LINK to connect your account, then grant 10-minute read access in the signed-in app.');return;}
+        serviceHa?'Sai ka ba da izinin duba bayanan asusunka daga cikin OurMandate. Rubuta LINK domin haɗa asusunka, sannan ka ba da izinin duba bayanai na minti goma.':'Account details require a recent, authenticated OurMandate authorization. Send LINK to connect your account, then grant 10-minute read access in the signed-in app.');return;}
       if(balance){
         const wallet=await input.pool.query(`SELECT balance_kobo::text,held_kobo::text,frozen FROM gb_wallet.ngn_accounts
           WHERE tenant_id=$1 AND account_id=$2`,[row.tenant_id,userId]);
         const entry=wallet.rows[0];
-        if(entry?.frozen){await secureReply(serviceHa?'An taƙaita amfani da asusun kuɗinka. Ka tuntuɓi ma’aikatan taimakon Citizenvoice ta cikin manhajar.':'Your wallet is restricted. Please contact Citizenvoice support through the signed-in app.');return;}
+        if(entry?.frozen){await secureReply(serviceHa?'An taƙaita amfani da asusun kuɗinka. Ka tuntuɓi ma’aikatan taimakon OurMandate ta cikin manhajar.':'Your wallet is restricted. Please contact OurMandate support through the signed-in app.');return;}
         const balanceKobo=Number(entry?.balance_kobo??0),heldKobo=Number(entry?.held_kobo??0);
         await secureReply(serviceHa?`Adadin kuɗin da aka tabbatar yana cikin asusunka shi ne ${money(balanceKobo)}. Kuɗin da aka ware: ${money(heldKobo)}. Izinin duba asusun zai ƙare bayan minti goma.`:`Your verified NGN wallet balance is ${money(balanceKobo)}. Reserved: ${money(heldKobo)}. This read authorization expires after 10 minutes.`);return;
       }
-      await secureReply(serviceHa?`Domin kare asusunka, sai ka shiga Citizenvoice ta ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} domin duba cikakkun bayanan asusun saka kuɗi. Kada ka tura kalmar sirri ko OTP a WhatsApp.`:`For your security, full funding account details are only available in your signed-in Citizenvoice wallet at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}. Never send account credentials or one-time codes in WhatsApp.`);return;
+      await secureReply(serviceHa?`Domin kare asusunka, sai ka shiga OurMandate ta ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} domin duba cikakkun bayanan asusun saka kuɗi. Kada ka tura kalmar sirri ko OTP a WhatsApp.`:`For your security, full funding account details are only available in your signed-in OurMandate wallet at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}. Never send account credentials or one-time codes in WhatsApp.`);return;
     }
     if(/^\/[a-z][a-z0-9_-]{0,90}$/i.test(body)){
       const saved=await input.pool.query(`SELECT body FROM security.whatsapp_templates
@@ -484,14 +484,14 @@ export function createWhatsAppWorker(input:Input){
           WHERE l.tenant_id=$1 AND l.thread_id=$2 AND l.revoked_at IS NULL`,[row.tenant_id,row.thread_id]);
         await secureReply(linked.rows.length?
           (serviceHa?`Za ka iya duba tayin data da aka tabbatar na MTN, Airtel, Glo da 9mobile. Shiga asusunka ta ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link, zaɓi wannan tattaunawa da tsarin data, sannan ka duba farashi kafin ka tabbatar da biyan kuɗi. A nan za ka ga rasit da matsayin cinikin.`:
-          `You can buy verified MTN, Airtel, Glo and 9mobile data through this WhatsApp assistant. Open ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link in your authenticated Citizenvoice account, choose this conversation, select a live data plan and confirm the exact debit. Your receipt and transaction status will appear there and your receipt can be sent here.`):
+          `You can buy verified MTN, Airtel, Glo and 9mobile data through this WhatsApp assistant. Open ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link in your authenticated OurMandate account, choose this conversation, select a live data plan and confirm the exact debit. Your receipt and transaction status will appear there and your receipt can be sent here.`):
           (serviceHa?`Domin sayen data, fara da rubuta LINK domin haɗa wannan tattaunawa da asusunka. Shiga ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link, zaɓi tsarin data da aka tabbatar, ka duba farashi sannan ka amince da biyan kuɗi.`:
-          `To purchase data securely, send LINK first and connect this chat to your signed-in Citizenvoice account at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link. Then select a verified data bundle, review the live price and approve the wallet debit.`),{kind:'data'});
-      }else await secureReply(serviceHa?'Ba a ba wannan lambar WhatsApp izinin sayen data ba. Ka shiga asusunka na Citizenvoice.':'Data purchases are not authorized on this WhatsApp number. Please use your signed-in Citizenvoice account.');
+          `To purchase data securely, send LINK first and connect this chat to your signed-in OurMandate account at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}/whatsapp/link. Then select a verified data bundle, review the live price and approve the wallet debit.`),{kind:'data'});
+      }else await secureReply(serviceHa?'Ba a ba wannan lambar WhatsApp izinin sayen data ba. Ka shiga asusunka na OurMandate.':'Data purchases are not authorized on this WhatsApp number. Please use your signed-in OurMandate account.');
       return;
     }
     if(wantsAccountRegistration(body)&&allowed(row,'registration_guide')){
-      await secureReply(serviceHa?`Domin yin rajista da Citizenvoice, shiga ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} sannan ka bi matakan buɗe asusu da tabbatar da shi. Kada ka tura OTP ko kalmar sirri a WhatsApp.`:`To register with Citizenvoice, open ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} and create your account using the secure sign-up and verification steps. Never share an OTP or password in WhatsApp.`);return;
+      await secureReply(serviceHa?`Domin yin rajista da OurMandate, shiga ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} sannan ka bi matakan buɗe asusu da tabbatar da shi. Kada ka tura OTP ko kalmar sirri a WhatsApp.`:`To register with OurMandate, open ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} and create your account using the secure sign-up and verification steps. Never share an OTP or password in WhatsApp.`);return;
     }
     if((/\b(receipt|transaction status|data status|rasit)\b/i.test(body)||/matsayin ciniki/i.test(body))&&
       (allowed(row,'transaction_status')||allowed(row,'receipts'))){
@@ -502,7 +502,7 @@ export function createWhatsAppWorker(input:Input){
     // all account and money requests are directed to the signed-in app.
     if(asksForProtectedData(body)){
       await secureReply(serviceHa?
-        `Don kare asusunka, shiga Citizenvoice ta ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} domin duba walat, bayanan asusu ko sayen data. Kada ka aiko da PIN ko OTP a WhatsApp.`:
+        `Don kare asusunka, shiga OurMandate ta ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} domin duba walat, bayanan asusu ko sayen data. Kada ka aiko da PIN ko OTP a WhatsApp.`:
         `For your security, sign in at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)} to view your wallet, funding details or buy data. Never send a PIN or OTP in WhatsApp.`);return;
     }
     if(!allowed(row,'faq')&&!allowed(row,'greet')){
@@ -518,7 +518,7 @@ export function createWhatsAppWorker(input:Input){
         const person=row.owner_name.trim()||(serviceHa?'mai wannan lamba':'the owner');
         const intro=row.first_contact?
           personal?(serviceHa?` Ni ne ${row.assistant_name}, mataimakin AI na ${person}.`:` I am ${row.assistant_name}, helping ${person} with messages.`):
-          (serviceHa?` Ni ne ${row.assistant_name}, mataimakin AI na Citizenvoice.`:` I am ${row.assistant_name}, Citizenvoice's assistant.`):'';
+          (serviceHa?` Ni ne ${row.assistant_name}, mataimakin AI na OurMandate.`:` I am ${row.assistant_name}, OurMandate's assistant.`):'';
         await enqueueReply(row,`${salutation}${intro} ${serviceHa?'Me zan iya taimaka maka da shi?':'How may I help you?'}`);
       }else await complete(row.job_id,'completed');
       return;
@@ -552,7 +552,7 @@ export function createWhatsAppWorker(input:Input){
         replyMode:row.reply_mode,absenceMessage:row.absence_message,
         mentionAbsence:row.reply_mode==='away'&&Date.now()-lastAway>6*3600*1000})}\n`+
         `${row.personality}. ${language}\n${row.instructions}\n${citizenvoiceCapabilityInstructions(serviceContext,input.env)}\n`+
-        'Answer general Citizenvoice service questions only where relevant. Do not impersonate a human or an official. ' +
+        'Answer general OurMandate service questions only where relevant. Do not impersonate a human or an official. ' +
         'You have NO tools, NO access to customer balances, identities or payment records. Never invent balances, accounts, data prices, receipts, or claim a transaction succeeded. ' +
         `For account-specific or money matters, tell customers to sign in at ${publicWebOrigin(input.env.MASANAWA_WEB_BASE_URL)}. Never request passwords, PINs, OTPs, BVN or NIN. ` +
         'If uncertain, say what is uncertain without prematurely ending the conversation. Make replies feel human, varied and relevant to the sender. ' +

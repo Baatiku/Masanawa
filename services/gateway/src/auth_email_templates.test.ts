@@ -30,9 +30,9 @@ describe('branded account emails',()=>{
  });
 });
 
-it('uses ChatMeUp customer identity and the migrated web entry point',()=>{
+it('uses OurMandate customer identity and the migrated web entry point',()=>{
  const email=renderMasanawaWelcomeEmail({name:'Existing user'});
- expect(email.subject).toBe('Welcome to ChatMeUp');
- expect(email.html).toContain('https://app.chatmeup.online');
+ expect(email.subject).toBe('Welcome to OurMandate');
+ expect(email.html).toContain('https://ourmandate.online');
  expect(email.html).not.toContain('https://app.masanawa.com');
 });

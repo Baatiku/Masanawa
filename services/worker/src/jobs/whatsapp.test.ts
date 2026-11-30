@@ -346,8 +346,8 @@ it('registration guidance uses configured web origin without changing account or
     {env:configured?{MASANAWA_WEB_BASE_URL:configured}:{}});
   await mock.worker.runOnce();
   const outgoing=mock.calls.find(c=>c.sql.includes('INSERT INTO security.whatsapp_messages'));
-  expect(outgoing?.parameters[3]).toContain(configured||'https://app.chatmeup.online');
-  expect(outgoing?.parameters[3]).toContain('Citizenvoice');
+  expect(outgoing?.parameters[3]).toContain(configured||'https://ourmandate.online');
+  expect(outgoing?.parameters[3]).toContain('OurMandate');
   expect(mock.calls.some(c=>c.sql.includes('DELETE FROM security.whatsapp'))).toBe(false);
  }
 });
