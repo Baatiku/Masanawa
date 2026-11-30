@@ -19,7 +19,7 @@ function frame(title:string,preheader:string,body:string,base:string):string {
 <tr><td style="padding:20px 24px;border-top:1px solid #E9EDEF;text-align:center;font-size:12px;color:#54656F">OurMandate · Our Voice. Our Rights. Our Future.<br><a href="mailto:support@masanawa.com" style="color:#145C45">Contact support</a></td></tr></table></td></tr></table></body></html>`;
 }
 export function renderMasanawaOtpEmail(code:string,publicBaseUrl?:string):Readonly<{subject:string;text:string;html:string;attachments:ReturnType<typeof attachments>}> {
-  if(!/^\\d{6}$/u.test(code))throw new TypeError("OTP code must contain exactly six digits");
+  if(!/^\d{6}$/u.test(code))throw new TypeError("OTP code must contain exactly six digits");
   const base=baseUrl(publicBaseUrl),subject="Your OurMandate sign-in code";
   const text=`Your OurMandate sign-in code is ${code}. It expires in 10 minutes. If you did not request this code, ignore this email. Never share it.`;
   const html=frame(subject,"Your six-digit verification code expires in 10 minutes.",`<h1 style="text-align:center;font-size:26px;margin:0 0 12px">Verify your email</h1><p style="text-align:center;color:#54656F">Enter this code to finish signing in.</p>
