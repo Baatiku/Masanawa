@@ -1,5 +1,5 @@
 /**
- * Channel-independent Citizenvoice service catalogue. No wallet write or public
+ * Channel-independent OurMandate service catalogue. No wallet write or public
  * posting capability is exposed to the language model. A pilot is deliberately
  * opt-in per dedicated service channel; provider eligibility is an external gate.
  */
@@ -33,7 +33,7 @@ export function availableCitizenvoiceSkills(ctx:Context,env:Env){
 export function citizenvoiceCapabilityInstructions(ctx:Context,env:Env):string{
  const skills=availableCitizenvoiceSkills(ctx,env);
  if(!skills.length)return '';
- return 'Citizenvoice is a Nigerian citizen-information and digital-services platform. Available capabilities on this number: '+skills.map(s=>s.label+' ('+s.mode+')').join('; ')+'. '+
+ return 'OurMandate is a Nigerian citizen-information and digital-services platform. Available capabilities on this number: '+skills.map(s=>s.label+' ('+s.mode+')').join('; ')+'. '+
   'Only claim capabilities listed here. A listed Forum reply capability is only a user-written, explicit text command with a single-use signed-in authorization; it enters moderation, not immediate publication. Never draft or submit on the sender’s behalf without that explicit command. No direct wallet debits, external bank transfers, automatic Forum publication, political assessments or official impersonation are available through this pilot. Airtime and utility checkout, if listed, require the qualified signed-in wallet and explicit review. If wallet navigation is listed, use only the authenticated wallet; never claim a chat message authorized a transfer. If daily opt-in is listed, require the explicit subscribe command; never promise delivery or consent inferred from conversation. '+
   'Explain the difference between chat guidance and a secure signed-in operation. Do not invent source material, current prices, fees, balances or completed actions. '+
   'Follow the current request, use prior context only as context, ask one necessary question at a time, and avoid repetitive greetings or sign-offs. Match the sender’s language; use natural English or standard Hausa and preserve code-switching.';
@@ -83,7 +83,7 @@ export function isNewsStateFollowup(text:string):boolean{
  return [name,'what about '+name,'how about '+name,'and '+name,'only '+name,name+' only','fa '+name,name+' fa',...(state==='fct'?['abuja','what about abuja','how about abuja','and abuja','abuja only','only abuja','abuja fa']:[])].includes(normalized);
 }
 export function hasDeliveredNewsContext(previous:unknown):boolean{
- return typeof previous==='string'&&/^Citizenvoice News · (?:Nigeria|[A-Z-]+)\n\n/.test(previous);
+ return typeof previous==='string'&&/^(?:OurMandate|Citizenvoice) News · (?:Nigeria|[A-Z-]+)\n\n/.test(previous);
 }
 export function citizenvoiceReplyLanguage(configured:string,text:string):'en'|'ha'{
  if(configured==='ha'||configured==='en')return configured;
@@ -109,10 +109,10 @@ export function renderCitizenvoiceNews(payload:unknown,state:string|undefined,no
   if(headlines.length===3)break;
  }
  if(!headlines.length)return data.partial===true?(ha?'Ba a samun wasu madogaran labarai a yanzu. Ban samu sabbin labaran da suka dace ba.':'The news feed is partly unavailable. No recent matching publisher headlines could be verified.'):(ha?'Babu sabbin labaran da suka dace a rumbun labarai na yanzu.':'No recent matching publisher headlines are available in the current feed.');
- return 'Citizenvoice News'+(state?' · '+state.toUpperCase():' · Nigeria')+'\n\n'+headlines.join('\n\n')+(data.partial===true?(ha?'\n\nBa a samun wasu madogaran labarai a yanzu.':'\n\nSome publishers are temporarily unavailable.'):'');
+ return 'OurMandate News'+(state?' · '+state.toUpperCase():' · Nigeria')+'\n\n'+headlines.join('\n\n')+(data.partial===true?(ha?'\n\nBa a samun wasu madogaran labarai a yanzu.':'\n\nSome publishers are temporarily unavailable.'):'');
 }
 export async function getCitizenvoiceNews(origin:string,state:string|undefined,fetcher:typeof fetch,ha=false):Promise<string>{
- const failure=ha?'Ba a samun labaran Citizenvoice a yanzu. Ban iya tantance sabbin labarai ba.':'The Citizenvoice news feed is temporarily unavailable. I cannot verify the latest headlines right now.';
+ const failure=ha?'Ba a samun labaran OurMandate a yanzu. Ban iya tantance sabbin labarai ba.':'The OurMandate news feed is temporarily unavailable. I cannot verify the latest headlines right now.';
  try{
   const url=new URL('/api/news',origin);
   if(url.protocol!=='https:'||url.username||url.password)return failure;
