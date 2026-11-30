@@ -11,12 +11,12 @@ class MigrationTest(unittest.TestCase):
    c.chmod(0o600);r.chmod(0o600)
    backup=m.migrate(c,r)
    self.assertIn('POSTGRES_DB=masanawa',c.read_text());self.assertIn('MASANAWA_API_HOST=api.masanawa.com',c.read_text())
-   self.assertIn('https://app.masanawa.com,https://app.chatmeup.online',r.read_text())
+   self.assertIn('https://app.masanawa.com,https://ourmandate.online,https://app.ourmandate.online,https://app.chatmeup.online',r.read_text())
    self.assertIn('MASANAWA_WHATSAPP_SESSION_KEY=fixture-key',r.read_text())
    self.assertTrue((backup/'runtime.env').exists())
    m.migrate(c,r)
    values=dict(x.split('=',1) for x in r.read_text().splitlines())
-   self.assertEqual(values['MASANAWA_WEB_ALLOWED_ORIGINS'].count('https://app.chatmeup.online'),1)
+   self.assertEqual(values['MASANAWA_WEB_ALLOWED_ORIGINS'].count('https://ourmandate.online'),1)
    self.assertEqual(values['MASANAWA_WEB_BASE_URL'],'https://app.chatmeup.online')
  def test_web_release_preserves_api_and_external_callbacks(self):
   with tempfile.TemporaryDirectory() as d:
@@ -29,7 +29,7 @@ class MigrationTest(unittest.TestCase):
    self.assertEqual(v['MASANAWA_PUBLIC_BASE_URL'],'https://api.masanawa.com')
    self.assertEqual(v['MASANAWA_NGN_CALLS_ENABLED'],'false')
    self.assertEqual(v['MASANAWA_OPS_ADMIN_GRANTS_JSON'],'preserved-fixture')
-   self.assertEqual(v['MASANAWA_BILLING_REDIRECT_URL'],'https://app.chatmeup.online/?tab=wallet')
+   self.assertEqual(v['MASANAWA_BILLING_REDIRECT_URL'],'https://ourmandate.online/?tab=wallet')
    r.write_text(r.read_text().replace('https://app.chatmeup.online/?tab=wallet','https://external.example/return'))
    m.migrate(c,r,web_only=True)
    self.assertIn('https://external.example/return',r.read_text())
