@@ -390,7 +390,7 @@ export function createWhatsAppWorker(input:Input){
           WHERE m.tenant_id=$1 AND m.thread_id=$2 AND m.channel_id=$3 AND m.direction='outbound' AND m.kind='text'
             AND m.delivery_state IN ('sent','delivered','read') AND m.created_at<$4
             AND m.created_at>=$4::timestamptz-interval '7 days'
-            AND (m.service_task IS NOT NULL OR (m.created_at>=$4::timestamptz-interval '24 hours' AND (m.body LIKE 'Citizenvoice News · %' OR m.body LIKE 'Citizenvoice civic guidance%' OR m.body LIKE 'Citizenvoice Forum · %')))
+            AND (m.service_task IS NOT NULL OR (m.created_at>=$4::timestamptz-interval '24 hours' AND ((m.body LIKE 'OurMandate News · %' OR m.body LIKE 'Citizenvoice News · %') OR m.body LIKE 'Citizenvoice civic guidance%' OR m.body LIKE 'Citizenvoice Forum · %')))
           ORDER BY m.created_at DESC,m.message_id DESC LIMIT 40`,[row.tenant_id,row.thread_id,row.channel_id,row.inbound_created_at]);
         const tasks=recentServiceTasks(history.rows,{news:canReadNews,civic:canReadCivic,forum:canReadPublicForum,wallet:canWallet,bills:canBills,data:canRecoverData});
         if(taskCommand==='list'){
