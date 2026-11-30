@@ -629,7 +629,7 @@ describe("customer authentication", () => {
     expect(rendered.html).toContain("OurMandate");
     expect(rendered.html).toContain("123456");
     expect(rendered.html).not.toContain("#075E54");
-    expect(rendered.html).toContain("#25D366");
+    expect(rendered.html).toContain("#145C45");
     expect(rendered.html).not.toMatch(/#0121D2|#1DA4FD|#0A6FFA/u);
     expect(rendered.html).toContain('lang="en"');
     expect(rendered.html).toContain("monospace");
