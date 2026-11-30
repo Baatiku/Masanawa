@@ -4,6 +4,7 @@ import {
   readIntegerEnv,
   readOptionalEnv,
   readRequiredEnv,
+  publicWebOrigin,
 } from "./config.js";
 
 describe("runtime config helpers", () => {
@@ -22,6 +23,12 @@ describe("runtime config helpers", () => {
     expect(() =>
       readIntegerEnv({ PORT: "70000" }, "PORT", { max: 65535 }),
     ).toThrow("PORT must be <= 65535");
+  });
+
+  it("uses the OurMandate public origin and validates overrides", () => {
+    expect(publicWebOrigin()).toBe("https://ourmandate.online");
+    expect(publicWebOrigin("https://app.ourmandate.online")).toBe("https://app.ourmandate.online");
+    expect(() => publicWebOrigin("http://ourmandate.online")).toThrow("Invalid public web origin");
   });
 
   it("uses explicit optional values or a safe default", () => {
