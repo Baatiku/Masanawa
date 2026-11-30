@@ -466,7 +466,7 @@ export function createWhatsAppWorker(input:Input){
         const wallet=await input.pool.query(`SELECT balance_kobo::text,held_kobo::text,frozen FROM gb_wallet.ngn_accounts
           WHERE tenant_id=$1 AND account_id=$2`,[row.tenant_id,userId]);
         const entry=wallet.rows[0];
-        if(entry?.frozen){await secureReply(serviceHa?'An taƙaita amfani da asusun kuɗinka. Ka tuntuɓi ma’aikatan taimakon Citizenvoice ta cikin manhajar.':'Your wallet is restricted. Please contact OurMandate support through the signed-in app.');return;}
+        if(entry?.frozen){await secureReply(serviceHa?'An taƙaita amfani da asusun kuɗinka. Ka tuntuɓi ma’aikatan taimakon OurMandate ta cikin manhajar.':'Your wallet is restricted. Please contact OurMandate support through the signed-in app.');return;}
         const balanceKobo=Number(entry?.balance_kobo??0),heldKobo=Number(entry?.held_kobo??0);
         await secureReply(serviceHa?`Adadin kuɗin da aka tabbatar yana cikin asusunka shi ne ${money(balanceKobo)}. Kuɗin da aka ware: ${money(heldKobo)}. Izinin duba asusun zai ƙare bayan minti goma.`:`Your verified NGN wallet balance is ${money(balanceKobo)}. Reserved: ${money(heldKobo)}. This read authorization expires after 10 minutes.`);return;
       }
