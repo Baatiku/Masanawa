@@ -57,7 +57,7 @@ export function wantsAccountLink(text:string):boolean{
  const s=text.trim();
  if(/\b(?:bank|banking|banki|cac|business|company|corporate|email|facebook|google|kasuwanci|kamfani)\b/i.test(s)&&!/\b(?:ourmandate|citizenvoice|chatmeup|masanawa)\b/i.test(s))return false;
  return /^(?:ha[ɗd]a (?:min )?asusuna|ha[ɗd]a asusun (?:ourmandate|citizenvoice)|ha[ɗd]a (?:min )?asusu|link(?:\s+account)?)[.!?]*$/i.test(s)||
-  /\b(?:link|connect)\s+(?:my |this )?(?:citizenvoice |chatmeup |masanawa |whatsapp )?account\b/i.test(s);
+  /\b(?:link|connect)\s+(?:my |this )?(?:ourmandate |citizenvoice |chatmeup |masanawa |whatsapp )?account\b/i.test(s);
 }
 export function citizenvoiceIntent(text:string):'menu'|'news'|'unsupported'|'none'{
  const s=text.trim();
