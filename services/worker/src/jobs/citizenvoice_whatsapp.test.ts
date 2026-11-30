@@ -24,7 +24,7 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
   expect(wantsAccountLink('Please link my account')).toBe(true);
  });
  it('recognizes standard Hausa account intents, preserves business disambiguation and respects language preference',()=>{
-  for(const prompt of ['Yi min rajista','Buɗe min asusu','Buɗe sabon asusu a Citizenvoice'])expect(wantsAccountRegistration(prompt)).toBe(true);
+  for(const prompt of ['Yi min rajista','Buɗe min asusu','Buɗe sabon asusu a OurMandate','Buɗe sabon asusu a Citizenvoice'])expect(wantsAccountRegistration(prompt)).toBe(true);
   for(const prompt of ['Yi min rajista da CAC','Buɗe asusu a banki','Yi min rajistar kamfani'])expect(wantsAccountRegistration(prompt)).toBe(false);
   expect(wantsAccountLink('Haɗa min asusu')).toBe(true);
   expect(wantsAccountLink('Haɗa asusuna da banki')).toBe(false);
@@ -55,7 +55,7 @@ describe('Citizenvoice WhatsApp service catalogue',()=>{
  it('resumes a state news request only from a delivered news context',()=>{
   for(const prompt of ['Kano','What about Lagos?','Katsina fa','Only Abuja','Cross River'])expect(isNewsStateFollowup(prompt)).toBe(true);
   for(const prompt of ['Kano business registration','transfer to Kano','what about my account','Nigeria'])expect(isNewsStateFollowup(prompt)).toBe(false);
-  expect(hasDeliveredNewsContext('Citizenvoice News · KANO\n\nHeadline')).toBe(true);
+  expect(hasDeliveredNewsContext('OurMandate News · KANO\n\nHeadline')).toBe(true);
   expect(hasDeliveredNewsContext('A discussion about Kano')).toBe(false);
   expect(citizenvoiceReplyLanguage('auto','Labaran Kano')).toBe('ha');
   expect(citizenvoiceReplyLanguage('auto','Dakatar da labarai')).toBe('ha');
