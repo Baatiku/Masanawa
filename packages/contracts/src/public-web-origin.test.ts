@@ -1,8 +1,8 @@
 import {describe,it,expect} from 'vitest';
 import {publicWebOrigin} from './config.js';
 describe('public web migration configuration',()=>{
- it('uses ChatMeUp by default and preserves explicit legacy environments',()=>{
-  expect(publicWebOrigin()).toBe('https://app.chatmeup.online');
+ it('uses OurMandate by default and preserves explicit legacy environments',()=>{
+  expect(publicWebOrigin()).toBe('https://ourmandate.online');
   expect(publicWebOrigin('https://app.masanawa.com')).toBe('https://app.masanawa.com');
  });
  it('rejects credentials, paths and insecure destinations',()=>{
